@@ -13,8 +13,8 @@
 // input region: one actor spanning the tab row would swallow clicks beside the tab.
 // Where they go (edge, panels, auto-hide panels, portrait) is CarouselLayout.js.
 //
-// Collapsing fades the strip out and moves the tab onto the screen edge; only the
-// tab (expand, close) stays. Opening and closing fade (ANIM_TIME). Both actors are
+// Collapsing fades the strip out and moves the tab, all four controls still on it,
+// onto the screen edge. Opening and closing fade (ANIM_TIME). Both actors are
 // added with visibleInFullscreen: false, so Cinnamon hides them while a
 // fullscreen window covers the monitor.
 //
@@ -413,21 +413,11 @@ class Carousel {
         Tweener.addTween(this._tab, { x: pos.x, y: pos.y, time: ANIM_TIME, transition: 'easeOutQuad' });
     }
 
+    // Favorite and Trash stay on the collapsed tab (#13): only the chevron turns
+    // round. The tab keeps its size, so its collapsed place (from _place) holds.
     _setCollapsedControls(collapsed) {
         this._collapseBtn.icon.icon_name = Layout.chevron(this._edge, collapsed);
         this._collapseBtn.tooltip.set_text(collapsed ? _('Show thumbnails') : _('Hide thumbnails'));
-        this._favBtn.actor.visible   = !collapsed;
-        this._trashBtn.actor.visible = !collapsed;
-        // The tab got smaller: re-centre it on the edge.
-        this._later(null, () => {
-            try {
-                let [, natW] = this._tab.get_preferred_width(-1);
-                let [, natH] = this._tab.get_preferred_height(natW);
-                let area = this._usableArea();
-                this._geom = Layout.layout(area, this._edge, this._thickness, { w: natW, h: natH });
-                this._moveTab(this._collapsed ? this._geom.tabCollapsed : this._geom.tabOpen);
-            } catch(e) {}
-        });
     }
 
     // One control in the tab: icon button, hover highlight in theme colours, tooltip.
