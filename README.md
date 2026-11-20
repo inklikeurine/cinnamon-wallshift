@@ -86,7 +86,8 @@ export, reset to defaults, reload the applet).
 ## Supported formats
 
 JPEG, PNG, WebP, BMP, GIF (first frame), AVIF (when the AVIF image loader for GdkPixbuf is installed).
-Folders are scanned recursively; hidden files are skipped.
+Folders are scanned recursively; hidden files are skipped. Photos stored sideways
+with an EXIF orientation tag (JPEG) are shown upright, in wallpapers and thumbnails.
 
 ## Notes / caveats
 
