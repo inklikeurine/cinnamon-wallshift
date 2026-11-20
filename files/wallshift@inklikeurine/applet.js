@@ -28,7 +28,8 @@ const ImagePoolModule = require('./modules/ImagePool');
 const ImagePool       = ImagePoolModule.ImagePool;
 const Compositor      = require('./modules/Compositor').Compositor;
 const CarouselManager = require('./modules/CarouselManager').CarouselManager;
-const ThumbnailCache  = require('./modules/ThumbnailCache').ThumbnailCache;
+const ThumbnailCacheModule = require('./modules/ThumbnailCache');
+const ThumbnailCache  = ThumbnailCacheModule.ThumbnailCache;
 const Actions         = require('./modules/Actions');
 const Rotation        = require('./modules/Rotation');
 const MonitorConfig   = require('./modules/MonitorConfig');
@@ -56,6 +57,10 @@ const ICONS = {
 // bound to, and the name it is registered under with Cinnamon.
 function shortcutProp(s) { return '_' + s.key.replace(/-/g, '_'); }
 function shortcutName(s) { return 'wallshift-' + s.key; }
+
+// The thumbnail clean-up waits this long after startup, out of the way of the
+// first wallpaper and of anything else starting with the session.
+const PRUNE_DELAY_SECONDS = 120;
 
 class WallshiftApplet extends Applet.IconApplet {
 
@@ -85,10 +90,14 @@ class WallshiftApplet extends Applet.IconApplet {
         this._monitorsReady        = false;
         this._poolGen              = 0;      // Invalidates a superseded _setupImagePools()
         this._shortcutsRegistered  = false;  // keyboard shortcuts handed to Cinnamon
+        this._pruneTimerId         = 0;      // the once-a-session thumbnail clean-up, pending
+        this._pruned               = false;
 
         // ── Directories ────────────────────────────────────────────────────────
         this._stateDir = GLib.get_home_dir() + '/.local/share/wallshift';
-        this._cacheDir = this._stateDir + '/cache';
+        this._cacheDir = this._stateDir + '/cache';     // the composite the desktop shows
+        // Thumbnails can be made again, so they live in ~/.cache (0.3.0).
+        this._thumbBase = GLib.get_user_cache_dir() + '/wallshift';
 
         // ── Per-monitor config (written by configure.py, watched via FileMonitor) ──
         this._monitorConfigPath    = this._stateDir + '/monitor-config.json';
@@ -114,7 +123,10 @@ class WallshiftApplet extends Applet.IconApplet {
         this._compositor = new Compositor(this._cacheDir, toolPath);
 
         // ── Carousel ───────────────────────────────────────────────────────────
-        this._thumbnailCache  = new ThumbnailCache(this._stateDir, toolPath);
+        if (ThumbnailCacheModule.moveOldCache(this._stateDir + '/thumbnails',
+                this._thumbBase + '/thumbnails') === 'moved')
+            Utils.log('Thumbnails moved to ' + this._thumbBase + '/thumbnails');
+        this._thumbnailCache  = new ThumbnailCache(this._thumbBase, toolPath);
         this._carouselManager = new CarouselManager(
             this._stateManager, this._thumbnailCache, this);
         this._carouselManager.setOptions(this._carouselOptions());
@@ -329,6 +341,49 @@ class WallshiftApplet extends Applet.IconApplet {
         this._setupImagePools(() => this._restoreOrStart());
     }
 
+    // ── Thumbnail clean-up (#6) ────────────────────────────────────────────────
+    //
+    // Once a session, a while after startup: thumbnails of images no pool holds
+    // any more (deleted, trashed, moved, a folder no longer used) are deleted, in
+    // the background. Skipped when a chosen folder is missing (an unplugged
+    // drive, say): its images would look gone and their thumbnails be lost.
+
+    _schedulePrune() {
+        if (this._pruned || this._pruneTimerId || this._destroyed) return;
+        this._pruneTimerId = GLib.timeout_add_seconds(GLib.PRIORITY_LOW, PRUNE_DELAY_SECONDS, () => {
+            this._pruneTimerId = 0;
+            this._pruneThumbnails();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _pruneThumbnails() {
+        if (this._destroyed || !this._thumbnailCache || this._pruned) return;
+        if (!this._chosenFoldersPresent()) return;   // try again next session
+        let images = new Set();
+        let pools = this._syncPool ? [this._syncPool] : [...this._imagePools.values()];
+        for (let pool of pools) for (let p of pool.getImages()) images.add(p);
+        if (images.size === 0) return;                // never wipe the cache over an empty scan
+        this._pruned = true;
+        this._thumbnailCache.prune(images, (removed, bytes) => {
+            if (removed > 0)
+                Utils.log('Removed ' + removed + ' old thumbnails (' + (bytes / 1048576).toFixed(1) + ' MB)');
+        });
+    }
+
+    // Every folder the user chose (the wallpaper folder, and in independent mode
+    // each enabled monitor's own) exists right now.
+    _chosenFoldersPresent() {
+        let folders = [normalizePath(this._globalFolder || '')];
+        if (!this._syncMode && this._monitorManager) {
+            for (let mon of this._monitorManager.getMonitors()) {
+                let own = MonitorConfig.monitorOverrides(this._monitorConfig, mon.name);
+                if (own.enabled) folders.push(own.folder || '');
+            }
+        }
+        return folders.every(f => !f || Utils.dirExists(f));
+    }
+
     // ── Image pool management ──────────────────────────────────────────────────
 
     // (Re)build the per-monitor pools (or the single sync pool) from the current
@@ -385,6 +440,7 @@ class WallshiftApplet extends Applet.IconApplet {
             if (this._getTotalImageCount() === 0) {
                 Utils.warn('No images found in any configured folder');
             }
+            this._schedulePrune();       // once a session; uses the pools current then
             if (onDone) onDone();
         };
 
@@ -1024,6 +1080,7 @@ class WallshiftApplet extends Applet.IconApplet {
         this._pendingChange = false;
 
         this._stopTimer();
+        if (this._pruneTimerId) { GLib.source_remove(this._pruneTimerId); this._pruneTimerId = 0; }
         this._unregisterShortcuts();     // global keybindings outlive the applet otherwise
         if (this._scrollSigId) { this.actor.disconnect(this._scrollSigId); this._scrollSigId = 0; }
         if (this._enterSigId)  { this.actor.disconnect(this._enterSigId);  this._enterSigId  = 0; }

@@ -1,6 +1,7 @@
 // ThumbnailCache.js — Async thumbnail generation and on-disk cache management.
 //
-// Cache directory: ~/.local/share/wallshift/thumbnails/
+// Cache directory: <base>/thumbnails/, the applet's base being ~/.cache/wallshift
+// (0.3.0; it was ~/.local/share/wallshift — moveOldCache() carries it over).
 // Cache key: MD5 of the absolute image path + size suffix + '.jpg'
 //   250×140 (landscape, medium): _l250    140×250 (portrait, medium): _p250
 //   any other size W×H:          _WxH     (the carousel's small / large sizes)
@@ -19,6 +20,11 @@ const Utils = require('./modules/Utils');   // relative to the applet dir, as in
 
 const MAX_WORKERS = 2;
 const MAX_BATCH   = 16;
+const LIST_BATCH  = 200;     // directory entries read per step when cleaning up
+
+// The files this cache writes: <md5 of the image path><size suffix>.jpg, and the
+// .part file imagetool writes first. Anything else in the folder is left alone.
+const CACHE_NAME = /^([0-9a-f]{32})_[0-9a-z]+\.jpg(\.part)?$/;
 
 // The medium sizes keep their pre-0.1.0 suffixes so existing caches stay valid.
 function sizeSuffix(w, h) {
@@ -29,9 +35,10 @@ function sizeSuffix(w, h) {
 
 var ThumbnailCache = class ThumbnailCache {
 
+    // baseDir: the applet's cache folder (thumbnails go in baseDir/thumbnails).
     // toolPath: absolute path of imagetool.py in the applet folder.
-    constructor(stateDir, toolPath) {
-        this._cacheDir   = stateDir + '/thumbnails';
+    constructor(baseDir, toolPath) {
+        this._cacheDir   = baseDir + '/thumbnails';
         this._toolPath   = toolPath;
         this._workers    = 0;
         this._queue      = [];       // pending { imagePath, w, h, cachePath, callbacks[] }
@@ -39,6 +46,7 @@ var ThumbnailCache = class ThumbnailCache {
         this._drainId    = 0;        // idle source that gathers this tick's requests
         this._known      = new Set(); // cache files seen valid (or made) this session: no stat again
         this._stale      = new Set(); // cache files found unreadable: made again on the next request
+        this._cleaning   = null;      // Gio.Cancellable of a prune() in progress
         this._destroyed  = false;
         Utils.ensureDir(this._cacheDir);
     }
@@ -50,6 +58,7 @@ var ThumbnailCache = class ThumbnailCache {
     destroy() {
         this._destroyed = true;
         if (this._drainId) { GLib.source_remove(this._drainId); this._drainId = 0; }
+        if (this._cleaning) { this._cleaning.cancel(); this._cleaning = null; }
         this._queue     = [];
         this._inFlight.clear();
         this._known.clear();
@@ -104,6 +113,29 @@ var ThumbnailCache = class ThumbnailCache {
     invalidate(cachePath) {
         this._known.delete(cachePath);
         this._stale.add(cachePath);
+    }
+
+    // Delete the thumbnails of every image not in `imagePaths` (the images the
+    // pools hold now: trashed, deleted or moved ones are not), and any .part
+    // file a crashed run left. All in the background, a batch of directory
+    // entries at a time. done(removed, bytes) when finished (not after destroy()).
+    prune(imagePaths, done) {
+        if (this._destroyed || this._cleaning) return;
+        let keep = new Set();
+        for (let p of imagePaths)
+            keep.add(GLib.compute_checksum_for_string(GLib.ChecksumType.MD5, p, -1));
+        let cancellable = new Gio.Cancellable();
+        this._cleaning = cancellable;
+        deleteFiles(this._cacheDir, name => {
+            let m = CACHE_NAME.exec(name);
+            if (!m) return false;                 // not ours
+            if (m[2]) return true;                // a leftover .part
+            return !keep.has(m[1]);
+        }, cancellable, (removed, bytes, names) => {
+            if (this._cleaning === cancellable) this._cleaning = null;
+            for (let n of names) this._known.delete(this._cacheDir + '/' + n);
+            if (!cancellable.is_cancelled() && done) done(removed, bytes);
+        });
     }
 
     // ── Internal ───────────────────────────────────────────────────────────────
@@ -176,4 +208,69 @@ var ThumbnailCache = class ThumbnailCache {
             this._drain();
         });
     }
+};
+
+// Delete, in the background, the files in `dir` (not its subfolders) for which
+// wanted(name) is true: entries are listed LIST_BATCH at a time and each batch
+// is deleted before the next is read. done(removed, bytes, names) at the end,
+// also after an error or cancel. Never throws.
+var deleteFiles = function(dir, wanted, cancellable, done) {
+    let removed = 0, bytes = 0, names = [];
+    let folder = Gio.File.new_for_path(dir);
+    let end = (enumerator) => {
+        if (enumerator) enumerator.close_async(GLib.PRIORITY_LOW, null, (e, r) => {
+            try { e.close_finish(r); } catch(err) { /* nothing to do */ }
+        });
+        done(removed, bytes, names);
+    };
+    folder.enumerate_children_async('standard::name,standard::type,standard::size',
+        Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, GLib.PRIORITY_LOW, cancellable, (f, res) => {
+            let enumerator;
+            try { enumerator = f.enumerate_children_finish(res); } catch(e) { end(null); return; }
+            let step = () => {
+                enumerator.next_files_async(LIST_BATCH, GLib.PRIORITY_LOW, cancellable, (en, res2) => {
+                    let infos;
+                    try { infos = en.next_files_finish(res2); } catch(e) { end(en); return; }
+                    if (!infos.length) { end(en); return; }
+                    let batch = infos.filter(i => i.get_file_type() === Gio.FileType.REGULAR && wanted(i.get_name()));
+                    let left = batch.length;
+                    if (!left) { step(); return; }
+                    for (let info of batch) {
+                        let name = info.get_name(), size = info.get_size();
+                        folder.get_child(name).delete_async(GLib.PRIORITY_LOW, cancellable, (file, res3) => {
+                            try { file.delete_finish(res3); removed++; bytes += size; names.push(name); }
+                            catch(e) { /* gone already, or cancelled */ }
+                            if (--left === 0) {
+                                if (cancellable && cancellable.is_cancelled()) end(en);
+                                else step();
+                            }
+                        });
+                    }
+                });
+            };
+            step();
+        });
+};
+
+// Thumbnails used to live in oldDir (~/.local/share/wallshift/thumbnails). Move
+// the folder to newDir with one rename when it can (same disk, newDir not there
+// yet); otherwise delete the old files in the background and remove the folder.
+// Returns 'none', 'moved' or 'removing'.
+var moveOldCache = function(oldDir, newDir) {
+    if (!Utils.dirExists(oldDir)) return 'none';
+    Utils.ensureDir(newDir.substring(0, newDir.lastIndexOf('/')));
+    if (!Utils.dirExists(newDir)) {
+        try {
+            // NO_FALLBACK_FOR_MOVE: a rename only, never a copy of every file.
+            Gio.File.new_for_path(oldDir).move(Gio.File.new_for_path(newDir),
+                Gio.FileCopyFlags.NO_FALLBACK_FOR_MOVE, null, null);
+            return 'moved';
+        } catch(e) { /* another disk: delete instead */ }
+    }
+    deleteFiles(oldDir, name => CACHE_NAME.test(name), null, () => {
+        Gio.File.new_for_path(oldDir).delete_async(GLib.PRIORITY_LOW, null, (f, res) => {
+            try { f.delete_finish(res); } catch(e) { /* something else is in it: keep it */ }
+        });
+    });
+    return 'removing';
 };

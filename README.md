@@ -91,7 +91,10 @@ Folders are scanned recursively; hidden files are skipped.
 ## Notes / caveats
 
 - Runtime data lives in `~/.local/share/wallshift/` (current images, history,
-  pause flags, trashed paths, per-monitor config, composite cache, thumbnails).
+  pause flags, trashed paths, per-monitor config, the composite wallpaper).
+  Carousel thumbnails are kept in `~/.cache/wallshift/thumbnails/`; a couple of
+  minutes after login, the thumbnails of images no longer in your folders are
+  deleted (not while a chosen folder is missing, such as an unplugged drive).
   Nothing is written to gsettings except the final wallpaper URI and picture option.
 - Network requests: none.
 - X11 only: the spanned-composite approach and the `org.cinnamon.desktop.background`
