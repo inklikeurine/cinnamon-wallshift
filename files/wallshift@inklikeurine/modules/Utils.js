@@ -181,6 +181,22 @@ var intervalSeconds = function(minutes, seconds) {
     return Math.max(MIN_INTERVAL_SECONDS, m * 60 + s);
 };
 
+// A keybinding setting's value as Cinnamon's keybinding manager wants it: up to
+// two accelerators joined by "::", with the empty slots the settings widget
+// leaves ("::", "<Super>n::") dropped. "" means no shortcut.
+var cleanAccelerators = function(value) {
+    if (typeof value !== 'string') return '';
+    return value.split('::').map(s => s.trim()).filter(s => s.length > 0).join('::');
+};
+
+// The monitor whose area contains the point (x, y), or null. monitors carry
+// x, y, width, height in the same (logical, whole-desktop) pixels as the point.
+var monitorAt = function(monitors, x, y) {
+    for (let m of monitors || [])
+        if (x >= m.x && x < m.x + m.width && y >= m.y && y < m.y + m.height) return m;
+    return null;
+};
+
 // ── Translations ───────────────────────────────────────────────────────────────
 // Strings go through the applet's own gettext domain (po/ next to applet.js,
 // installed to ~/.local/share/locale), falling back to Cinnamon's catalogue.

@@ -27,6 +27,8 @@ Purely local — no downloads, no internet.
   and changes with it.
 - **Panel icon** — tooltip with the time to the next change and what's paused;
   scroll for previous / next; middle-click to pause.
+- **Keyboard shortcuts** — for Next, Previous, Pause, Swap and the carousel (on the
+  monitor under the mouse pointer). None are set until you choose them.
 - Optional change notifications.
 
 ## Requirements
@@ -70,6 +72,9 @@ same window):
   whether it closes after you pick an image.
 - **Monitors** — Sync mode, the periodic re-check (on/off and interval) and
   *Refresh Monitors*.
+- **Keyboard shortcuts** — click a shortcut's box and press the keys (Backspace
+  clears it). A combination already in use elsewhere asks before taking it over.
+  These rows need Wallshift to be on a panel.
 - **One tab per monitor** — enable, scaling, and a folder of its own (the clear
   button goes back to the default folder). Tabs come and go while the window is
   open as monitors are plugged in or unplugged.

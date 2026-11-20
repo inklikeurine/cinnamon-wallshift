@@ -11,7 +11,8 @@
         "section-folders",
         "section-rotation",
         "section-carousel",
-        "section-monitors"
+        "section-monitors",
+        "section-shortcuts"
       ]
     },
     "section-folders": {
@@ -49,6 +50,17 @@
         "sync-mode",
         "detection-poll-enabled",
         "detection-interval-minutes"
+      ]
+    },
+    "section-shortcuts": {
+      "type": "section",
+      "title": "Keyboard shortcuts",
+      "keys": [
+        "shortcut-next",
+        "shortcut-previous",
+        "shortcut-pause",
+        "shortcut-swap",
+        "shortcut-carousel"
       ]
     }
   },
@@ -156,5 +168,31 @@
     "type": "switch",
     "default": false,
     "description": "Close after choosing an image"
+  },
+  "shortcut-next": {
+    "type": "keybinding",
+    "default": "",
+    "description": "Next wallpaper"
+  },
+  "shortcut-previous": {
+    "type": "keybinding",
+    "default": "",
+    "description": "Previous wallpaper"
+  },
+  "shortcut-pause": {
+    "type": "keybinding",
+    "default": "",
+    "description": "Pause or resume rotation"
+  },
+  "shortcut-swap": {
+    "type": "keybinding",
+    "default": "",
+    "description": "Swap images between monitors"
+  },
+  "shortcut-carousel": {
+    "type": "keybinding",
+    "default": "",
+    "description": "Show or hide the carousel",
+    "tooltip": "On the monitor under the mouse pointer"
   }
 }
