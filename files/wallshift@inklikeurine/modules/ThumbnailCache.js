@@ -37,6 +37,8 @@ var ThumbnailCache = class ThumbnailCache {
         this._queue      = [];       // pending { imagePath, w, h, cachePath, callbacks[] }
         this._inFlight   = new Map(); // cachePath → callbacks[] (jobs a worker has been given)
         this._drainId    = 0;        // idle source that gathers this tick's requests
+        this._known      = new Set(); // cache files seen valid (or made) this session: no stat again
+        this._stale      = new Set(); // cache files found unreadable: made again on the next request
         this._destroyed  = false;
         Utils.ensureDir(this._cacheDir);
     }
@@ -50,6 +52,8 @@ var ThumbnailCache = class ThumbnailCache {
         if (this._drainId) { GLib.source_remove(this._drainId); this._drainId = 0; }
         this._queue     = [];
         this._inFlight.clear();
+        this._known.clear();
+        this._stale.clear();
     }
 
     // Returns the expected cache path for an image at w×h px.
@@ -65,12 +69,16 @@ var ThumbnailCache = class ThumbnailCache {
     // If the cache file is already on disk, fires callback(null, cachePath) immediately.
     // Otherwise queues it for imagetool.py (async). A request for a file that is
     // already queued or being made joins that job rather than adding a duplicate.
+    // A file is looked at on disk once per session (one stat); after that, or once
+    // made, it is known, until invalidate() says it turned out unreadable.
     //
     // callback: function(err, cachePath)
     ensureThumbnail(imagePath, w, h, callback) {
         let cachePath = this.getThumbnailPath(imagePath, w, h);
 
-        if (Utils.fileExists(cachePath) && this._cacheFileValid(cachePath)) {
+        if (!this._stale.has(cachePath) &&
+                (this._known.has(cachePath) || this._cacheFileValid(cachePath))) {
+            this._known.add(cachePath);
             callback(null, cachePath);
             return;
         }
@@ -87,6 +95,15 @@ var ThumbnailCache = class ThumbnailCache {
 
         this._queue.push({ imagePath, w, h, cachePath, callbacks: [callback] });
         this._scheduleDrain();
+    }
+
+    // A cache file could not be read after all (corrupt, or deleted behind our
+    // back): the next request makes it again. Nothing is deleted here: imagetool
+    // replaces the file in one rename, and a delete racing that would remove the
+    // new one.
+    invalidate(cachePath) {
+        this._known.delete(cachePath);
+        this._stale.add(cachePath);
     }
 
     // ── Internal ───────────────────────────────────────────────────────────────
@@ -111,7 +128,7 @@ var ThumbnailCache = class ThumbnailCache {
         }
     }
 
-    // Returns false if the cache file is missing, empty, or unreadable.
+    // Returns false if the cache file is missing, empty, or unreadable (one stat).
     // An empty file is left by older versions whose thumbnail run failed mid-write.
     _cacheFileValid(cachePath) {
         try {
@@ -139,6 +156,8 @@ var ThumbnailCache = class ThumbnailCache {
                 Utils.warn('Thumbnail failed for ' + job.imagePath + ': ' + message);
                 for (let cb of callbacks) cb(new Error('thumbnail generation failed'), null);
             } else {
+                this._stale.delete(cachePath);
+                this._known.add(cachePath);
                 for (let cb of callbacks) cb(null, cachePath);
             }
         };

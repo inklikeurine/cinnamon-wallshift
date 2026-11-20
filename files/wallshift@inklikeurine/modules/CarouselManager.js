@@ -28,7 +28,10 @@
 const St       = imports.gi.St;
 const Clutter  = imports.gi.Clutter;
 const GLib     = imports.gi.GLib;
+const Gio      = imports.gi.Gio;
 const Pango    = imports.gi.Pango;
+const GdkPixbuf = imports.gi.GdkPixbuf;
+const Cogl     = imports.gi.Cogl;
 const Tweener  = imports.ui.tweener;
 const Main     = imports.ui.main;
 const Tooltips = imports.ui.tooltips;
@@ -330,7 +333,7 @@ class Carousel {
             try { this._adjustment().disconnect(this._upperSigId); } catch(e) {}
             this._upperSigId = 0;
         }
-        for (let item of this._items.values()) item.alive = false;
+        for (let item of this._items.values()) item.destroy();
         this._items.clear();
         this._canvas = null;
         for (let { actor } of this._chrome) {
@@ -475,7 +478,7 @@ class Carousel {
     // ── Strip ──────────────────────────────────────────────────────────────────
 
     _rebuildStrip() {
-        for (let item of this._items.values()) item.alive = false;
+        for (let item of this._items.values()) item.destroy();
         this._items.clear();
         this._canvas = null;
         this._box.destroy_all_children();
@@ -528,7 +531,7 @@ class Carousel {
     // The images changed under the built thumbnails (trash): drop them, resize
     // the canvas and build the visible ones again; the scroll position stays.
     _relayout() {
-        for (let item of this._items.values()) { item.alive = false; item.actor.destroy(); }
+        for (let item of this._items.values()) item.destroy();
         this._items.clear();
         if (!this._canvas || this._images.length === 0) { this._rebuildStrip(); return; }
         this._sizeCanvas();
@@ -621,8 +624,7 @@ class Carousel {
 
         for (let [i, item] of this._items) {
             if (i >= keep.first && i <= keep.last) continue;
-            item.alive = false;
-            item.actor.destroy();
+            item.destroy();                // cancels its load if one is running
             this._items.delete(i);
         }
         for (let i = want.first; i <= want.last; i++) {
@@ -631,6 +633,9 @@ class Carousel {
         if (!this._collapsed) this._loadThumbnails(want);
     }
 
+    // Each thumbnail is made (or found) by the cache, then read and decoded in
+    // the background (ThumbnailItem.loadTexture): nothing on the main loop waits
+    // for the disk or the JPEG decoder while the strip scrolls.
     _loadThumbnails(range) {
         for (let i = range.first; i <= range.last; i++) {
             let item = this._items.get(i);
@@ -639,12 +644,14 @@ class Carousel {
             this._ctx.thumbCache.ensureThumbnail(item.path, this._thumb.w, this._thumb.h,
                 (err, cachePath) => {
                     if (!item.alive || err) return;
-                    if (!item.setTexture(cachePath)) {
-                        // Cache file was corrupt — delete and retry after a short delay
+                    item.loadTexture(cachePath, ok => {
+                        if (ok || !item.alive || this._destroyed) return;
+                        // Unreadable cache file: have it made again, once per item.
+                        this._ctx.thumbCache.invalidate(cachePath);
+                        if (item.failures++ > 0) return;
                         item.loaded = false;
-                        try { GLib.unlink(cachePath); } catch(e) {}
                         this._later(500, () => this._updateWindow());
-                    }
+                    });
                 });
         }
     }
@@ -705,8 +712,10 @@ class ThumbnailItem {
 
     constructor(path, thumb, fileNames, colors) {
         this.path    = path;
-        this.loaded  = false;
-        this.alive   = true;
+        this.loaded  = false;     // a load was asked for (cache, then texture)
+        this.alive   = true;      // false once destroyed: late results are dropped
+        this.failures = 0;
+        this._cancellable = null; // the texture load in flight
         this._w      = thumb.w;
         this._h      = thumb.h;
         this._inW    = thumb.w - 2 * THUMB_BORDER;
@@ -763,27 +772,54 @@ class ThumbnailItem {
         this._name.visible  = this._names === 'always' || (this._names === 'hover' && this.actor.hover);
     }
 
-    // Show the cached thumbnail. Returns false if the file was unreadable.
-    setTexture(cachePath) {
-        try {
-            const GdkPixbuf = imports.gi.GdkPixbuf;
-            const Cogl      = imports.gi.Cogl;
-            let pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(cachePath, this._inW, this._inH, false);
-            let image  = new Clutter.Image();
-            image.set_data(
-                pixbuf.get_pixels(),
-                pixbuf.get_has_alpha() ? Cogl.PixelFormat.RGBA_8888 : Cogl.PixelFormat.RGB_888,
-                pixbuf.get_width(), pixbuf.get_height(),
-                pixbuf.get_rowstride()
-            );
-            let imgActor = new Clutter.Actor({ width: this._inW, height: this._inH, reactive: false });
-            imgActor.set_content(image);
-            this._frame.insert_child_below(imgActor, null);
-            this._placeholder.hide();
-            return true;
-        } catch(e) {
-            Utils.warn('ThumbnailItem.setTexture: ' + cachePath + ': ' + e.message);
-            return false;
-        }
+    // Read and decode the cached thumbnail in the background (GdkPixbuf decodes
+    // a stream on a worker thread), then show it. done(ok) runs on the main
+    // loop; it is not called once the item is destroyed, which cancels the load.
+    loadTexture(cachePath, done) {
+        if (this._cancellable) this._cancellable.cancel();
+        let cancellable = new Gio.Cancellable();
+        this._cancellable = cancellable;
+        let finish = (err, pixbuf) => {
+            if (this._cancellable === cancellable) this._cancellable = null;
+            if (!this.alive || cancellable.is_cancelled()) return;
+            if (!err) {
+                try { this._show(pixbuf); } catch(e) { err = e; }
+            }
+            if (err) Utils.warn('Carousel thumbnail ' + cachePath + ': ' + err.message);
+            done(!err);
+        };
+        Gio.File.new_for_path(cachePath).read_async(GLib.PRIORITY_DEFAULT, cancellable, (file, res) => {
+            let stream;
+            try { stream = file.read_finish(res); } catch(e) { finish(e, null); return; }
+            GdkPixbuf.Pixbuf.new_from_stream_at_scale_async(stream, this._inW, this._inH, false, cancellable,
+                (_src, res2) => {
+                    let pixbuf = null, err = null;
+                    try { pixbuf = GdkPixbuf.Pixbuf.new_from_stream_finish(res2); } catch(e) { err = e; }
+                    stream.close_async(GLib.PRIORITY_LOW, null, (st, r) => {
+                        try { st.close_finish(r); } catch(e) { /* nothing to do */ }
+                    });
+                    finish(err, pixbuf);
+                });
+        });
+    }
+
+    _show(pixbuf) {
+        let image = new Clutter.Image();
+        image.set_data(
+            pixbuf.get_pixels(),
+            pixbuf.get_has_alpha() ? Cogl.PixelFormat.RGBA_8888 : Cogl.PixelFormat.RGB_888,
+            pixbuf.get_width(), pixbuf.get_height(),
+            pixbuf.get_rowstride()
+        );
+        let imgActor = new Clutter.Actor({ width: this._inW, height: this._inH, reactive: false });
+        imgActor.set_content(image);
+        this._frame.insert_child_below(imgActor, null);
+        this._placeholder.hide();
+    }
+
+    destroy() {
+        this.alive = false;
+        if (this._cancellable) { this._cancellable.cancel(); this._cancellable = null; }
+        this.actor.destroy();
     }
 }
