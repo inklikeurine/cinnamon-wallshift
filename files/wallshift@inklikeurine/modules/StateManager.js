@@ -7,6 +7,7 @@
 // trashed paths.
 
 const GLib = imports.gi.GLib;
+const Gio  = imports.gi.Gio;
 
 const Utils = require('./modules/Utils');   // relative to the applet dir, as in applet.js
 
@@ -18,6 +19,9 @@ var StateManager = class StateManager {
         this._state        = null;
         this._writePending = false;
         this._writeTimerId = null;
+        this._writing      = null;   // Gio.Cancellable of the background write in progress
+        this._dirty        = false;  // changed again while that write ran
+        this._finalAgain   = false;  // saveSync() ran during it: write the final state once more after
     }
 
     // ── Load / Save ────────────────────────────────────────────────────────────
@@ -39,26 +43,55 @@ var StateManager = class StateManager {
         this._state = this._defaultState();
     }
 
-    // Debounced async write — coalesces rapid bursts into one write per 500 ms.
+    // Debounced background write: a burst of changes within 500 ms is one write,
+    // and the write itself runs off the main loop (it waits for the disk to
+    // confirm, which can take a while on a busy disk). One write at a time; a
+    // change made while one runs is written right after it.
     save() {
         if (this._writePending) return;
         this._writePending = true;
         this._writeTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 500, () => {
             this._writePending = false;
             this._writeTimerId = null;
-            this._writeSync();
+            this._writeAsync();
             return GLib.SOURCE_REMOVE;
         });
     }
 
-    // Synchronous write — call in destroy() only.
+    // Synchronous write, for on_applet_removed_from_panel() only: the applet is
+    // going, so nothing may be left for later. A background write still running
+    // may land after this one with older content (cancelling it cannot stop a
+    // rename already under way), so the final state is written once more when it
+    // finishes.
     saveSync() {
         if (this._writeTimerId) {
             GLib.source_remove(this._writeTimerId);
             this._writeTimerId = null;
             this._writePending = false;
         }
+        this._dirty = false;
+        if (this._writing) this._finalAgain = true;
         this._writeSync();
+    }
+
+    _writeAsync() {
+        if (this._writing) { this._dirty = true; return; }
+        let cancellable = new Gio.Cancellable();
+        this._writing = cancellable;
+        let bytes = new GLib.Bytes(new TextEncoder().encode(JSON.stringify(this._state, null, 2)));
+        // replace: written to a temporary file and renamed over state.json, so a
+        // crash mid-write never leaves half a file.
+        Gio.File.new_for_path(this._statePath).replace_contents_bytes_async(bytes, null, false,
+            Gio.FileCreateFlags.REPLACE_DESTINATION, cancellable, (file, res) => {
+                try {
+                    file.replace_contents_finish(res);
+                } catch(e) {
+                    if (!cancellable.is_cancelled()) Utils.error('Failed to write state.json: ' + e.message);
+                }
+                this._writing = null;
+                if (this._finalAgain) { this._finalAgain = false; this._writeSync(); return; }
+                if (this._dirty) { this._dirty = false; this._writeAsync(); }
+            });
     }
 
     _writeSync() {

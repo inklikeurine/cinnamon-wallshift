@@ -668,11 +668,23 @@ class WallshiftApplet extends Applet.IconApplet {
         }
     }
 
+    // Point the desktop background at the new composite. Both keys change in one
+    // settings transaction, so the desktop reloads the background once; a key
+    // that already has its value (the scaling, nearly always) is not written,
+    // since every write is a write to disk by the settings service.
     _applyWallpaper(imagePath, pictureOptions) {
         try {
-            let bgSettings = new Gio.Settings({schema_id: 'org.cinnamon.desktop.background'});
-            bgSettings.set_string('picture-uri',     'file://' + imagePath);
-            bgSettings.set_string('picture-options', pictureOptions);
+            if (!this._bgSettings)
+                this._bgSettings = new Gio.Settings({schema_id: 'org.cinnamon.desktop.background'});
+            let bg  = this._bgSettings;
+            let uri = 'file://' + imagePath;
+            bg.delay();
+            try {
+                if (bg.get_string('picture-uri') !== uri)                bg.set_string('picture-uri', uri);
+                if (bg.get_string('picture-options') !== pictureOptions) bg.set_string('picture-options', pictureOptions);
+            } finally {
+                bg.apply();     // never left in delayed mode, or later changes would not reach the desktop
+            }
         } catch(e) {
             Utils.error('_applyWallpaper failed: ' + e.message);
         }
@@ -1127,6 +1139,7 @@ class WallshiftApplet extends Applet.IconApplet {
             this._monitorConfigMonitor.cancel();
             this._monitorConfigMonitor = null;
         }
+        this._bgSettings = null;         // no signals on it; just let it go
         if (this._folderWatcher) {       // file monitors, walks, settle and poll timers
             this._folderWatcher.destroy();
             this._folderWatcher = null;
