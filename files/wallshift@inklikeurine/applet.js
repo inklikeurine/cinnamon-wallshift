@@ -27,6 +27,7 @@ const MonitorManager  = require('./modules/MonitorManager').MonitorManager;
 const ImagePoolModule = require('./modules/ImagePool');
 const ImagePool       = ImagePoolModule.ImagePool;
 const Compositor      = require('./modules/Compositor').Compositor;
+const FolderWatcher   = require('./modules/FolderWatcher').FolderWatcher;
 const CarouselManager = require('./modules/CarouselManager').CarouselManager;
 const ThumbnailCacheModule = require('./modules/ThumbnailCache');
 const ThumbnailCache  = ThumbnailCacheModule.ThumbnailCache;
@@ -140,6 +141,9 @@ class WallshiftApplet extends Applet.IconApplet {
         // ── Panel icon: scroll = previous / next; tooltip refreshed on hover ───
         this._scrollSigId = this.actor.connect('scroll-event', (_a, e) => this._onPanelScroll(e));
         this._enterSigId  = this.actor.connect('enter-event', () => { this._updateTooltip(); });
+
+        // ── Wallpaper folders: new and removed images, without a rescan (#5) ───
+        this._folderWatcher = new FolderWatcher(root => this._onFolderChanged(root));
 
         // ── Monitor detection (async) ──────────────────────────────────────────
         this._monitorManager = new MonitorManager(this);
@@ -441,6 +445,7 @@ class WallshiftApplet extends Applet.IconApplet {
                 Utils.warn('No images found in any configured folder');
             }
             this._schedulePrune();       // once a session; uses the pools current then
+            if (this._folderWatcher) this._folderWatcher.setFolders(this._poolFolders());
             if (onDone) onDone();
         };
 
@@ -450,6 +455,36 @@ class WallshiftApplet extends Applet.IconApplet {
         for (let pool of pools) {
             pool.scan(() => { if (--pending === 0) finish(); }, scanFolder);
         }
+    }
+
+    // Every folder some pool takes images from, once each.
+    _poolFolders() {
+        let pools = this._syncPool ? [this._syncPool] : [...this._imagePools.values()];
+        let folders = new Set();
+        for (let pool of pools) for (let f of pool.getFolders()) folders.add(f);
+        return [...folders];
+    }
+
+    // Images came or went somewhere under `root` (FolderWatcher): scan it again
+    // and let each pool on it take in the difference. Nothing else changes: the
+    // wallpaper stays, the no-repeat cycle carries on.
+    _onFolderChanged(root) {
+        if (this._destroyed) return;
+        let gen   = this._poolGen;
+        let pools = (this._syncPool ? [this._syncPool] : [...this._imagePools.values()])
+            .filter(p => { let f = p.getFolders(); return f.length === 1 && f[0] === root; });
+        if (!pools.length) return;
+        ImagePoolModule.findImages(root, paths => {
+            if (this._destroyed || gen !== this._poolGen) return;   // pools rebuilt meanwhile
+            let changed = false;
+            for (let pool of pools) {
+                let d = pool.reconcile(paths);
+                if (d.added || d.removed) changed = true;
+            }
+            if (!changed) return;
+            this._updateTooltip();
+            if (this._carouselManager) this._carouselManager.updatePools(this._imagePools, this._syncPool);
+        });
     }
 
     _getTotalImageCount() {
@@ -1091,6 +1126,10 @@ class WallshiftApplet extends Applet.IconApplet {
         if (this._monitorConfigMonitor) {
             this._monitorConfigMonitor.cancel();
             this._monitorConfigMonitor = null;
+        }
+        if (this._folderWatcher) {       // file monitors, walks, settle and poll timers
+            this._folderWatcher.destroy();
+            this._folderWatcher = null;
         }
         if (this._monitorManager) {      // monitors-changed signal + poll timer
             this._monitorManager.destroy();

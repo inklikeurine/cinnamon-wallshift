@@ -103,9 +103,10 @@ with an EXIF orientation tag (JPEG) are shown upright, in wallpapers and thumbna
 - Animated GIFs show their first frame only. AVIF needs the GdkPixbuf AVIF loader, which Cinnamon also needs to show AVIF wallpapers.
 - Per-monitor settings follow the connector name (`HDMI-1`, `DP-2`, …). Moving a
   cable to another port moves the monitor to that port's settings.
-- Minimum interval is 10 seconds to avoid back-to-back compositing runs. New images
-  in a folder are picked up on the next rescan (startup or a settings change), not
-  immediately.
+- Minimum interval is 10 seconds to avoid back-to-back compositing runs.
+- Images added to or removed from a wallpaper folder (or any folder inside it) join
+  or leave the rotation a few seconds later. Up to 200 folders are watched in all;
+  a folder with more inside it is checked every 30 minutes instead.
 - Trash uses `gio trash`, never `rm`; Favorites copies the file. Removing a favorite
   sends the copy in the favorites folder to the system trash; an image that lives
   in the favorites folder itself is never removed that way.

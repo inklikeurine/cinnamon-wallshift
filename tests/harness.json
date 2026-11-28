@@ -6,6 +6,7 @@
     "(globalThis.__wallshiftPrev = imports.ui.appletManager.getRunningInstancesForUuid('wallshift@inklikeurine')[0]) instanceof Object"
   ],
   "evals": [
+    "globalThis.__wallshiftPrev._folderWatcher === null && (function(){ const w = imports.ui.appletManager.getRunningInstancesForUuid('wallshift@inklikeurine')[0]._folderWatcher; return w !== null && w.watchedCount <= 200; })()",
     "imports.ui.appletManager.getRunningInstancesForUuid('wallshift@inklikeurine').length === 1",
     "imports.ui.appletManager.getRunningInstancesForUuid('wallshift@inklikeurine')[0] !== globalThis.__wallshiftPrev",
     "globalThis.__wallshiftPrev._destroyed === true",
