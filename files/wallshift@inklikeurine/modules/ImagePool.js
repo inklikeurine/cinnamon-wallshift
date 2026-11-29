@@ -104,6 +104,37 @@ var ImagePool = class ImagePool {
         return this._allImages.length;
     }
 
+    // The folders this pool's images come from (those that exist).
+    getFolders() {
+        return this._folders.slice();
+    }
+
+    // A fresh scan of the pool's folders, after a change on disk (#5): images
+    // that appeared join, ones that went leave, and the no-repeat cycle carries
+    // on: a new image goes into what is left of it at a random place, nothing
+    // already shown this cycle comes back early. Trashed images stay out.
+    // Returns { added, removed }.
+    reconcile(paths) {
+        let now = new Set();
+        for (let p of paths) if (!this._trashedPaths.has(p)) now.add(p);
+        let had = new Set(this._allImages);
+        let added = [];
+        for (let p of now) if (!had.has(p)) added.push(p);
+        let removed = this._allImages.filter(p => !now.has(p));
+        if (!added.length && !removed.length) return { added: 0, removed: 0 };
+
+        let gone = new Set(removed);
+        this._allImages = this._allImages.filter(p => !gone.has(p)).concat(added);
+        if (this._order === 'sequential') {
+            this._allImages.sort();
+        } else {
+            this._queue = this._queue.filter(p => !gone.has(p));
+            for (let p of added)
+                this._queue.splice(Math.floor(Math.random() * (this._queue.length + 1)), 0, p);
+        }
+        return { added: added.length, removed: removed.length };
+    }
+
     // Returns a sorted copy of all images currently in the pool.
     // Used by the carousel to build its stable alphabetical browse list.
     getImages() {

@@ -19,6 +19,9 @@ Usage:
       job on stdout as soon as it is done: {"output", "ok"[, "error"]}. A failed
       job does not stop the rest; the exit code is 0 unless JOBS_JSON is bad.
 
+Photos stored sideways with an EXIF orientation tag (JPEG) are turned upright
+first, as photo viewers show them.
+
 Output is JPEG, written beside OUTPUT and renamed into place, so a reader never
 sees a half-written file. Exits non-zero with a message on stderr on failure.
 """
@@ -37,6 +40,83 @@ def _image_size(path):
     if fmt is None or w <= 0 or h <= 0:
         raise ValueError('not a readable image: ' + path)
     return w, h
+
+
+_MAX_SEGMENTS = 64    # JPEG segments looked at before giving up on finding EXIF
+
+
+def _exif_orientation(path):
+    """The EXIF orientation (1-8) of a JPEG, 1 when it has none or is not a
+    JPEG. Reads only the segments before the image data, never decodes."""
+    try:
+        with open(path, 'rb') as f:
+            if f.read(2) != b'\xff\xd8':
+                return 1
+            for _ in range(_MAX_SEGMENTS):
+                marker = f.read(2)
+                if len(marker) < 2 or marker[0] != 0xFF:
+                    return 1
+                kind = marker[1]
+                if kind == 0xFF:              # fill byte: the marker follows
+                    f.seek(-1, 1)
+                    continue
+                if kind in (0xDA, 0xD9):      # image data / end: no EXIF before it
+                    return 1
+                if kind == 0x01 or 0xD0 <= kind <= 0xD7:
+                    continue                  # markers without a length
+                length = int.from_bytes(f.read(2), 'big')
+                if length < 2:
+                    return 1
+                if kind != 0xE1:
+                    f.seek(length - 2, 1)
+                    continue
+                data = f.read(length - 2)
+                if data[:6] == b'Exif\x00\x00':
+                    return _tiff_orientation(data[6:])
+    except OSError:
+        pass
+    return 1
+
+
+def _tiff_orientation(t):
+    """Orientation tag (0x0112) of the first IFD of an EXIF TIFF block, or 1."""
+    order = {b'II': 'little', b'MM': 'big'}.get(t[:2])
+    if order is None or int.from_bytes(t[2:4], order) != 42:
+        return 1
+    ifd = int.from_bytes(t[4:8], order)
+    if ifd + 2 > len(t):
+        return 1
+    for i in range(int.from_bytes(t[ifd:ifd + 2], order)):
+        e = ifd + 2 + 12 * i
+        if e + 12 > len(t):
+            break
+        if int.from_bytes(t[e:e + 2], order) == 0x0112:
+            if int.from_bytes(t[e + 2:e + 4], order) != 3:   # SHORT
+                return 1
+            v = int.from_bytes(t[e + 8:e + 10], order)
+            return v if 1 <= v <= 8 else 1
+    return 1
+
+
+def _upright(img, orientation):
+    """img turned the way EXIF orientation says (the same eight cases as
+    GdkPixbuf's apply_embedded_orientation)."""
+    R = GdkPixbuf.PixbufRotation
+    if orientation == 2:
+        return img.flip(True)
+    if orientation == 3:
+        return img.rotate_simple(R.UPSIDEDOWN)
+    if orientation == 4:
+        return img.flip(False)
+    if orientation == 5:
+        return img.rotate_simple(R.CLOCKWISE).flip(True)
+    if orientation == 6:
+        return img.rotate_simple(R.CLOCKWISE)
+    if orientation == 7:
+        return img.rotate_simple(R.CLOCKWISE).flip(False)
+    if orientation == 8:
+        return img.rotate_simple(R.COUNTERCLOCKWISE)
+    return img
 
 
 def _new_canvas(w, h):
@@ -59,18 +139,22 @@ def _place(canvas, img, rx, ry, rw, rh, ox, oy):
 
 
 def _draw(canvas, path, rx, ry, rw, rh, scaling):
-    """Scale one image into the region (rx, ry, rw, rh) of the canvas."""
+    """Scale one image, upright, into the region (rx, ry, rw, rh) of the canvas."""
+    orientation = _exif_orientation(path)
+    turned = orientation in (5, 6, 7, 8)     # stored sideways: width and height swap
     iw, ih = _image_size(path)
+    if turned:
+        iw, ih = ih, iw                      # the size as shown
 
     if scaling == 'tile':
-        img = GdkPixbuf.Pixbuf.new_from_file(path)
+        img = _upright(GdkPixbuf.Pixbuf.new_from_file(path), orientation)
         for ty in range(0, rh, ih):
             for tx in range(0, rw, iw):
                 _place(canvas, img, rx, ry, rw, rh, tx, ty)
         return
 
     if scaling == 'center':
-        img = GdkPixbuf.Pixbuf.new_from_file(path)
+        img = _upright(GdkPixbuf.Pixbuf.new_from_file(path), orientation)
         _place(canvas, img, rx, ry, rw, rh, (rw - iw) // 2, (rh - ih) // 2)
         return
 
@@ -83,14 +167,17 @@ def _draw(canvas, path, rx, ry, rw, rh, scaling):
         sw, sh = max(1, round(iw * s)), max(1, round(ih * s))
     # Loading straight at the target size lets the JPEG decoder skip detail it
     # would throw away — much faster than decoding in full and then scaling.
+    # A sideways photo is loaded at the swapped size, then turned.
+    lw, lh = (sh, sw) if turned else (sw, sh)
     try:
-        img = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, sw, sh, False)
+        img = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, lw, lh, False)
     except GLib.Error:
         # GdkPixbuf 2.42 refuses a scaled load of an animated GIF over 64 KiB
         # ("Not all frames of the GIF image were loaded"); a plain load still
         # gives the first frame.
         img = GdkPixbuf.Pixbuf.new_from_file(path).scale_simple(
-            sw, sh, GdkPixbuf.InterpType.BILINEAR)
+            lw, lh, GdkPixbuf.InterpType.BILINEAR)
+    img = _upright(img, orientation)
     _place(canvas, img, rx, ry, rw, rh, (rw - sw) // 2, (rh - sh) // 2)
 
 
