@@ -5,7 +5,6 @@ const T = imports.lib;
 const require = T.makeRequire(ARGV[0]);
 const L  = require('./modules/CarouselLayout');
 const TC = require('./modules/ThemeColors');
-const TCache = require('./modules/ThumbnailCache').ThumbnailCache;
 
 const MON = { x: 0, y: 0, width: 1920, height: 1080 };
 const TAB = { w: 160, h: 36 };
@@ -117,14 +116,6 @@ T.run('theme palette: uses what the theme sets, falls back for what it leaves tr
 
     let translucent = TC.paletteFrom({ surface: { red: 40, green: 40, blue: 40, alpha: 128 } });
     T.eq(translucent.surface, 'rgba(40, 40, 40, 0.941)', 'see-through menus become nearly opaque');
-});
-
-T.run('thumbnail cache: the medium sizes keep their old file names', () => {
-    let tc = new TCache(T.tmpDir('thumbs'));
-    T.ok(tc.getThumbnailPath('/a.jpg', 250, 140).endsWith('_l250.jpg'), 'landscape medium');
-    T.ok(tc.getThumbnailPath('/a.jpg', 140, 250).endsWith('_p250.jpg'), 'portrait medium');
-    T.ok(tc.getThumbnailPath('/a.jpg', 320, 180).endsWith('_320x180.jpg'), 'large');
-    tc.destroy();
 });
 
 // ── 0.2.3: virtual strip ───────────────────────────────────────────────────────

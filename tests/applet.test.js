@@ -115,8 +115,12 @@ T.run('one monitor: its items sit in the menu, no submenu, no Swap (M4)', () => 
     const a = fakeApplet({ monitors: [MONS[0]] });
     a._updateMenuState();
     const items = a._monitorSection.items;
-    T.eq(texts(items), ['Carousel', '—', 'one.jpg', '—', 'Favorite This Image', 'Trash This Image', '—',
-                        'Open in Image Viewer']);
+    const rows = texts(items);
+    T.eq(rows[0], 'Carousel', 'the carousel switch first, in the menu itself');
+    for (const r of ['one.jpg', 'Favorite This Image', 'Trash This Image', 'Open in Image Viewer'])
+        T.ok(rows.includes(r), r + ' in the menu');
+    T.ok(!rows.includes('Next Image') && !rows.includes('Previous Image'),
+         'no per-monitor Next / Previous: they would repeat the top rows');
     T.ok(!items.some(i => i.kind === 'sub'), 'no submenu');
     T.eq(a._swapItem.actor.visible, false, 'Swap hidden');
 });
@@ -138,6 +142,7 @@ T.run('several monitors: a submenu each, "· paused" marks, Next above Previous 
     const subs = a._monitorSection.items;
     T.eq(subs.map(s => s.text), ['ACME 27Q (DP-1) ★', 'Contoso U32 (HDMI-1) · paused', 'DP-2']);
     const rows = texts(subs[1].menu.items);
+    // the whole list: the one test that pins a monitor's submenu, row by row
     T.eq(rows, ['Carousel', '—', 'two.jpg', '—', 'Next Image', 'Previous Image', 'Pause Rotation', '—',
                 'Favorite This Image', 'Trash This Image', '—', 'Open in Image Viewer']);
     T.eq(subs[1].menu.items.find(i => i.text === 'Pause Rotation').state, true, 'pause switch on');

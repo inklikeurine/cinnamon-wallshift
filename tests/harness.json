@@ -3,6 +3,7 @@
   "live": true,
   "runtimeDirs": ["~/.local/share/wallshift", "~/.cache/wallshift"],
   "wait": 6,
+  "post": ["(delete globalThis.__wallshiftPrev, delete globalThis.__wallshiftCarousel, !('__wallshiftPrev' in globalThis))"],
   "pre": [
     "(globalThis.__wallshiftPrev = imports.ui.appletManager.getRunningInstancesForUuid('wallshift@inklikeurine')[0]) instanceof Object"
   ],
