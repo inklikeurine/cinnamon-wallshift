@@ -39,6 +39,7 @@ for _p in (_CINNAMON_SETTINGS, os.path.join(_CINNAMON_SETTINGS, 'bin')):
 try:
     from JsonSettingsWidgets import (JSONSettingsHandler, JSONSettingsRevealer, JSONSettingsSwitch,
                                      JSONSettingsSpinButton, JSONSettingsComboBox, JSONSettingsFileChooser,
+                                     JSONSettingsKeybinding,
                                      SettingsStack, SettingsPage, SettingsWidget, SettingsLabel,
                                      SettingsRevealer, Switch, ComboBox, FileChooser, Button, Text)
     _WIDGETS_ERROR = None
@@ -350,6 +351,7 @@ _WIDGETS = {
     "spinbutton": "JSONSettingsSpinButton",
     "combobox": "JSONSettingsComboBox",
     "filechooser": "JSONSettingsFileChooser",
+    "keybinding": "JSONSettingsKeybinding",
 }
 
 
@@ -365,6 +367,7 @@ class _SettingsWindow:
         self._monitor_pages = {}      # connector → SettingsPage
         self._folder_rows = []        # (widget, note label, show_state) greyed out in Sync mode
         self._interval = None
+        self._shortcut_note_shown = False
         self._schema_pages = 0
         self._monitors_timer = 0
 
@@ -491,6 +494,8 @@ class _SettingsWindow:
         cls = _WIDGETS.get(item.get("type"))
         if cls is None:
             return
+        if item.get("type") == "keybinding" and self._shortcut_note_shown:
+            return   # the first shortcut row already failed; the rest would too
         props = {}
         for prop, value in item.items():
             if prop in ("description", "tooltip", "units"):
@@ -499,7 +504,18 @@ class _SettingsWindow:
                 props[prop] = {_(label): val for label, val in value.items()}
             else:
                 props[prop] = value
-        widget = globals()[cls](key, self._settings, props)
+        try:
+            widget = globals()[cls](key, self._settings, props)
+        except Exception as e:
+            # Cinnamon's keybinding row finds the shortcut through the panel's
+            # list of applets; with Wallshift on no panel it cannot be made.
+            if item.get("type") != "keybinding":
+                raise
+            print(f"[wallshift] shortcut row {key}: {e}", file=sys.stderr)
+            if not self._shortcut_note_shown:
+                self._shortcut_note_shown = True
+                section.add_row(Text(_("Add Wallshift to a panel to set its keyboard shortcuts.")))
+            return
         if "dependency" in item:
             section.add_reveal_row(widget, revealer=JSONSettingsRevealer(self._settings, item["dependency"]))
         else:

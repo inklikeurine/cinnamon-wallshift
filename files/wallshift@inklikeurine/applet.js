@@ -52,6 +52,11 @@ const ICONS = {
     starred:  'starred-symbolic',
 };
 
+// Keyboard shortcuts (Actions.SHORTCUTS): the applet property each setting is
+// bound to, and the name it is registered under with Cinnamon.
+function shortcutProp(s) { return '_' + s.key.replace(/-/g, '_'); }
+function shortcutName(s) { return 'wallshift-' + s.key; }
+
 class WallshiftApplet extends Applet.IconApplet {
 
     constructor(metadata, orientation, panelHeight, instanceId) {
@@ -79,6 +84,7 @@ class WallshiftApplet extends Applet.IconApplet {
         this._syncPool             = null;
         this._monitorsReady        = false;
         this._poolGen              = 0;      // Invalidates a superseded _setupImagePools()
+        this._shortcutsRegistered  = false;  // keyboard shortcuts handed to Cinnamon
 
         // ── Directories ────────────────────────────────────────────────────────
         this._stateDir = GLib.get_home_dir() + '/.local/share/wallshift';
@@ -173,6 +179,55 @@ class WallshiftApplet extends Applet.IconApplet {
         this._settings.bind('carousel-file-names',    '_carouselFileNames',   carousel);
         this._settings.bind('carousel-close-on-pick', '_carouselCloseOnPick', carousel);
 
+        // Keyboard shortcuts: a change re-registers them all (cheap: five keys).
+        for (let s of Actions.SHORTCUTS)
+            this._settings.bind(s.key, shortcutProp(s), () => this._registerShortcuts());
+    }
+
+    // ── Keyboard shortcuts ─────────────────────────────────────────────────────
+    //
+    // Registered through Cinnamon's xlet keybinding manager, which keys them by
+    // the applet's uuid. Cinnamon sets this._uuid only after the constructor, so
+    // registering waits for on_applet_added_to_panel(); a binding made earlier
+    // would be filed under "null" and never removed. addXletHotKey replaces the
+    // previous binding of the same name, and an empty value just removes it.
+
+    _registerShortcuts() {
+        if (this._destroyed || !this._uuid) return;
+        let km = Main.keybindingManager;
+        for (let s of Actions.SHORTCUTS) {
+            km.addXletHotKey(this, shortcutName(s), Utils.cleanAccelerators(this[shortcutProp(s)]),
+                () => this._onShortcut(s));
+        }
+        this._shortcutsRegistered = true;
+    }
+
+    _unregisterShortcuts() {
+        if (!this._shortcutsRegistered) return;
+        this._shortcutsRegistered = false;
+        for (let s of Actions.SHORTCUTS)
+            Main.keybindingManager.removeXletHotKey(this, shortcutName(s));
+    }
+
+    _onShortcut(s) {
+        if (this._destroyed || !this._monitorsReady || !this._monitorManager) return;
+        if (s.composes && this._compositeInProgress) return;   // as panel scroll: no pile-up
+        if (s.monitor !== 'pointer') { this._runAction(s.action); return; }
+        let mon = this._monitorUnderPointer();
+        if (!mon) return;
+        // A monitor Wallshift leaves alone has no images to show; an open carousel
+        // there can still be closed.
+        if (!this._getSlotConfig(mon.name).enabled &&
+            !(this._carouselManager && this._carouselManager.isOpen(mon.name))) return;
+        this._runAction(s.action, mon.name);
+    }
+
+    // The monitor under the mouse pointer; the primary one if the pointer is in
+    // none of them (a gap between monitors of different sizes).
+    _monitorUnderPointer() {
+        let monitors = this._monitorManager.getMonitors();
+        let [x, y] = global.get_pointer();
+        return Utils.monitorAt(monitors, x, y) || monitors.find(m => m.primary) || monitors[0] || null;
     }
 
     _carouselOptions() {
@@ -914,6 +969,7 @@ class WallshiftApplet extends Applet.IconApplet {
     // it again now that the panel's icon size is known.
     on_applet_added_to_panel() {
         this._updatePanelIcon();
+        this._registerShortcuts();   // this._uuid is known from here on
     }
 
     // Rebuilt on every pointer entry, so "next change in …" is current without a timer.
@@ -968,6 +1024,7 @@ class WallshiftApplet extends Applet.IconApplet {
         this._pendingChange = false;
 
         this._stopTimer();
+        this._unregisterShortcuts();     // global keybindings outlive the applet otherwise
         if (this._scrollSigId) { this.actor.disconnect(this._scrollSigId); this._scrollSigId = 0; }
         if (this._enterSigId)  { this.actor.disconnect(this._enterSigId);  this._enterSigId  = 0; }
         if (this._monitorConfigTimer) {

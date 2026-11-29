@@ -120,7 +120,7 @@ if os.environ.get('DISPLAY'):
     for section in general.get_children():
         header = section.get_children()[0]
         titles += [l.get_text() for l in header.get_children() if isinstance(l, Gtk.Label)]
-    check(titles == ['Folders', 'Rotation', 'Carousel', 'Monitors'], f'sections: {titles}')
+    check(titles == ['Folders', 'Rotation', 'Carousel', 'Monitors', 'Keyboard shortcuts'], f'sections: {titles}')
     kinds = set()
     def walk(w):
         kinds.add(type(w).__name__)

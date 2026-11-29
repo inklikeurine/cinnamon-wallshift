@@ -396,3 +396,35 @@ msgstr ""
 #: configure.py:765
 msgid "Refreshed ✓"
 msgstr ""
+
+#. settings-schema.json->section-shortcuts->title
+msgid "Keyboard shortcuts"
+msgstr ""
+
+#. settings-schema.json->shortcut-next->description
+msgid "Next wallpaper"
+msgstr ""
+
+#. settings-schema.json->shortcut-previous->description
+msgid "Previous wallpaper"
+msgstr ""
+
+#. settings-schema.json->shortcut-pause->description
+msgid "Pause or resume rotation"
+msgstr ""
+
+#. settings-schema.json->shortcut-swap->description
+msgid "Swap images between monitors"
+msgstr ""
+
+#. settings-schema.json->shortcut-carousel->description
+msgid "Show or hide the carousel"
+msgstr ""
+
+#. settings-schema.json->shortcut-carousel->tooltip
+msgid "On the monitor under the mouse pointer"
+msgstr ""
+
+#: configure.py
+msgid "Add Wallshift to a panel to set its keyboard shortcuts."
+msgstr ""

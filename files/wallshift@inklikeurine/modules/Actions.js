@@ -84,6 +84,22 @@ var ACTIONS = {
     },
 };
 
+// Keyboard shortcuts (0.3.0): one keybinding setting per command, all unset by
+// default. A shortcut runs the same named command as its menu row.
+//   key        the settings-schema.json key holding the accelerator(s)
+//   action     the ACTIONS id it runs
+//   monitor    'pointer': a per-monitor command, run for the monitor under the
+//              mouse pointer (a key press has no monitor of its own)
+//   composes   the command builds a new wallpaper; ignored while one is being
+//              built, so a held-down key cannot pile up compositing runs
+var SHORTCUTS = [
+    { key: 'shortcut-next',     action: 'next',     composes: true },
+    { key: 'shortcut-previous', action: 'previous', composes: true },
+    { key: 'shortcut-pause',    action: 'pause' },
+    { key: 'shortcut-swap',     action: 'swap',     composes: true },
+    { key: 'shortcut-carousel', action: 'carousel', monitor: 'pointer' },
+];
+
 // Run a command. Unknown ids and per-monitor commands without a monitor are
 // logged and ignored, never thrown: a stale shortcut must not break the applet.
 var run = function(applet, id, monitorName, value) {
