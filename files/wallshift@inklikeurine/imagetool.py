@@ -13,11 +13,13 @@ Usage:
       scaled into its region. Scaling: zoom | fit | stretch | center | tile.
   /usr/bin/python3 imagetool.py thumb IMAGE WIDTH HEIGHT OUTPUT
       A WIDTH×HEIGHT fill-and-crop thumbnail.
-  /usr/bin/python3 imagetool.py thumbs JOBS_JSON
+  /usr/bin/python3 imagetool.py thumbs JOBS_JSON [--background]
       JOBS_JSON: [[IMAGE, WIDTH, HEIGHT, OUTPUT], ...] — many thumbnails in one
       process (starting Python costs far more than one thumbnail). One line per
       job on stdout as soon as it is done: {"output", "ok"[, "error"]}. A failed
       job does not stop the rest; the exit code is 0 unless JOBS_JSON is bad.
+      --background: thumbnails made ahead of time; run at low CPU priority
+      (and so low disk priority), out of the way of everything else.
 
 Photos stored sideways with an EXIF orientation tag (JPEG) are turned upright
 first, as photo viewers show them.
@@ -42,6 +44,7 @@ def _image_size(path):
     return w, h
 
 
+BACKGROUND_NICENESS = 15   # thumbs --background: well below anything the user is doing
 _MAX_SEGMENTS = 64    # JPEG segments looked at before giving up on finding EXIF
 
 
@@ -223,7 +226,9 @@ def main(argv):
     try:
         if len(argv) == 3 and argv[1] == 'compose':
             compose(json.loads(argv[2]))
-        elif len(argv) == 3 and argv[1] == 'thumbs':
+        elif len(argv) in (3, 4) and argv[1] == 'thumbs' and argv[3:] in ([], ['--background']):
+            if argv[3:]:
+                os.nice(BACKGROUND_NICENESS)
             thumbs(json.loads(argv[2]))
         elif len(argv) == 6 and argv[1] == 'thumb':
             thumb(argv[2], int(argv[3]), int(argv[4]), argv[5])
