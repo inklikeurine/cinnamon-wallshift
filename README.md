@@ -17,8 +17,9 @@ Purely local — no downloads, no internet.
 - **Swap Images** — rotate the current images across monitors.
 - **Carousel** — an on-screen thumbnail strip per monitor, from the top or bottom
   edge: scroll, click to apply, favorite or trash. Its controls sit in a tab on the
-  strip; collapse it to just the tab. Three thumbnail sizes; file names on hover,
-  always or never. It stays clear of panels, including auto-hiding ones.
+  strip; collapse it to just the tab, which keeps Favorite and Trash. Three
+  thumbnail sizes; file names on hover, always or never. It stays clear of
+  panels, including auto-hiding ones.
 - **Favorites & Trash** — copy the current image to a favorites folder (or take it
   out again), or send it to the system trash and drop it from rotation.
 - **Monitor detection** — reacts to plug/unplug, optionally re-checks on a timer, and
