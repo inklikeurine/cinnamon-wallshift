@@ -12,6 +12,10 @@
 // most MAX_WORKERS processes. Each result arrives as its own line, so a thumbnail
 // shows as soon as it is ready, not when its whole batch is. Requests are queued,
 // never dropped.
+//
+// precache() makes the thumbnails the carousel will want before it asks (0.3.0):
+// one worker at most, at low CPU priority, small batches, and only while no
+// carousel request is waiting — those always go first.
 
 const GLib = imports.gi.GLib;
 const Gio  = imports.gi.Gio;
@@ -21,6 +25,7 @@ const Utils = require('./modules/Utils');   // relative to the applet dir, as in
 const MAX_WORKERS = 2;
 const MAX_BATCH   = 16;
 const LIST_BATCH  = 200;     // directory entries read per step when cleaning up
+const BG_BATCH    = 8;       // background thumbnails per worker run: small, so it yields quickly
 
 // The files this cache writes: <md5 of the image path><size suffix>.jpg, and the
 // .part file imagetool writes first. Anything else in the folder is left alone.
@@ -57,6 +62,11 @@ var ThumbnailCache = class ThumbnailCache {
         this._known      = new Set(); // cache files seen valid (or made) this session: no stat again
         this._stale      = new Set(); // cache files found unreadable: made again on the next request
         this._cleaning   = null;      // Gio.Cancellable of a prune() in progress
+        this._background = [];        // precache() jobs not started yet, in order
+        this._bgWorkers  = 0;         // workers running background jobs (0 or 1)
+        this._bgListing  = null;      // Gio.Cancellable of precache()'s look at the folder
+        this._bgMade     = 0;
+        this._bgDone     = null;      // precache()'s done(made), once its list is worked off
         this._destroyed  = false;
         Utils.ensureDir(this._cacheDir);
     }
@@ -69,6 +79,9 @@ var ThumbnailCache = class ThumbnailCache {
         this._destroyed = true;
         if (this._drainId) { GLib.source_remove(this._drainId); this._drainId = 0; }
         if (this._cleaning) { this._cleaning.cancel(); this._cleaning = null; }
+        if (this._bgListing) { this._bgListing.cancel(); this._bgListing = null; }
+        this._background = [];
+        this._bgDone    = null;
         this._queue     = [];
         this._inFlight.clear();
         this._known.clear();
@@ -146,7 +159,50 @@ var ThumbnailCache = class ThumbnailCache {
         });
     }
 
+    // Make, in the background, the thumbnails in `jobs` ([{ imagePath, w, h }],
+    // most wanted first) that are not in the cache yet. Which ones are there is
+    // read from one listing of the folder, not a check per image. A newer call
+    // replaces the jobs of an older one that have not started. done(made) once
+    // they are all worked off (not after destroy(), nor when replaced).
+    precache(jobs, done) {
+        if (this._destroyed) return;
+        if (this._bgListing) this._bgListing.cancel();
+        this._background = [];
+        this._bgDone = null;
+        let cancellable = new Gio.Cancellable();
+        this._bgListing = cancellable;
+        listFiles(this._cacheDir, cancellable, sizes => {
+            if (cancellable.is_cancelled() || this._destroyed) return;
+            this._bgListing = null;
+            let seen = new Set();
+            let todo = [];
+            for (let j of jobs) {
+                let cachePath = this.getThumbnailPath(j.imagePath, j.w, j.h);
+                if (seen.has(cachePath)) continue;
+                seen.add(cachePath);
+                if (this._stale.has(cachePath)) { todo.push({ imagePath: j.imagePath, w: j.w, h: j.h, cachePath }); continue; }
+                if (sizes.get(cachePath.substring(cachePath.lastIndexOf('/') + 1)) > 0) {
+                    this._known.add(cachePath);          // there: no stat for it later either
+                    continue;
+                }
+                todo.push({ imagePath: j.imagePath, w: j.w, h: j.h, cachePath });
+            }
+            this._background = todo;
+            this._bgMade = 0;
+            this._bgDone = done || null;
+            this._scheduleDrain();
+            this._maybeBackgroundDone();
+        });
+    }
+
     // ── Internal ───────────────────────────────────────────────────────────────
+
+    _maybeBackgroundDone() {
+        if (this._background.length || this._bgWorkers || !this._bgDone || this._destroyed) return;
+        let done = this._bgDone;
+        this._bgDone = null;
+        done(this._bgMade);
+    }
 
     _scheduleDrain() {
         if (this._drainId || this._destroyed) return;
@@ -157,15 +213,27 @@ var ThumbnailCache = class ThumbnailCache {
         });
     }
 
-    // Hand the queue to free workers, split evenly (at most MAX_BATCH each).
+    // Hand the queue to free workers, split evenly (at most MAX_BATCH each). Only
+    // when no request waits, one free worker takes a small background batch.
     _drain() {
         while (!this._destroyed && this._workers < MAX_WORKERS && this._queue.length > 0) {
             let free = MAX_WORKERS - this._workers;
             let size = Math.min(MAX_BATCH, Math.ceil(this._queue.length / free));
             let batch = this._queue.splice(0, size);
             for (let job of batch) this._inFlight.set(job.cachePath, job.callbacks);
-            this._runBatch(batch);
+            this._runBatch(batch, false);
         }
+        if (this._destroyed || this._queue.length || this._bgWorkers || this._workers >= MAX_WORKERS) return;
+        let batch = [];
+        while (batch.length < BG_BATCH && this._background.length) {
+            let job = this._background.shift();
+            // Made, being made or asked for meanwhile: nothing to do for it.
+            if (this._known.has(job.cachePath) || this._inFlight.has(job.cachePath)) continue;
+            batch.push(job);
+        }
+        if (!batch.length) { this._maybeBackgroundDone(); return; }
+        for (let job of batch) this._inFlight.set(job.cachePath, []);
+        this._runBatch(batch, true);
     }
 
     // Returns false if the cache file is missing, empty, or unreadable (one stat).
@@ -180,8 +248,9 @@ var ThumbnailCache = class ThumbnailCache {
         }
     }
 
-    _runBatch(batch) {
+    _runBatch(batch, background) {
         this._workers++;
+        if (background) this._bgWorkers++;
         let pending = new Map(batch.map(job => [job.cachePath, job]));
         let noise = [];   // anything imagetool printed that is not a result line
 
@@ -198,24 +267,57 @@ var ThumbnailCache = class ThumbnailCache {
             } else {
                 this._stale.delete(cachePath);
                 this._known.add(cachePath);
+                if (background) this._bgMade++;
                 for (let cb of callbacks) cb(null, cachePath);
             }
         };
 
         let jobs = batch.map(job => [job.imagePath, job.w, job.h, job.cachePath]);
-        Utils.spawnLines(['/usr/bin/python3', this._toolPath, 'thumbs', JSON.stringify(jobs)], line => {
+        let argv = ['/usr/bin/python3', this._toolPath, 'thumbs', JSON.stringify(jobs)];
+        if (background) argv.push('--background');   // imagetool lowers its own priority
+        Utils.spawnLines(argv, line => {
             let msg = null;
             try { msg = JSON.parse(line); } catch(e) { /* not a result line */ }
             if (msg && typeof msg.output === 'string') settle(msg.output, msg.ok ? null : (msg.error || 'failed'));
             else if (line.trim()) noise.push(line.trim());
         }, (err, exitCode) => {
             this._workers--;
+            if (background) this._bgWorkers--;
             // Jobs the worker never reported on (it crashed or could not start).
             let reason = (err && err.message) || noise.slice(-1)[0] || 'imagetool exited ' + exitCode;
             for (let cachePath of [...pending.keys()]) settle(cachePath, reason);
             this._drain();
+            if (background) this._maybeBackgroundDone();
         });
     }
+};
+
+// The regular files in dir and their sizes, read asynchronously a batch at a
+// time. done(Map name → size); empty on any error.
+var listFiles = function(dir, cancellable, done) {
+    let sizes = new Map();
+    Gio.File.new_for_path(dir).enumerate_children_async('standard::name,standard::type,standard::size',
+        Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, GLib.PRIORITY_LOW, cancellable, (f, res) => {
+            let en;
+            try { en = f.enumerate_children_finish(res); } catch(e) { done(sizes); return; }
+            let step = () => {
+                en.next_files_async(LIST_BATCH, GLib.PRIORITY_LOW, cancellable, (e2, res2) => {
+                    let infos = null;
+                    try { infos = e2.next_files_finish(res2); } catch(e) { /* cancelled or gone */ }
+                    if (!infos || !infos.length) {
+                        e2.close_async(GLib.PRIORITY_LOW, null, (e3, r3) => {
+                            try { e3.close_finish(r3); } catch(e) { /* nothing to do */ }
+                        });
+                        done(sizes);
+                        return;
+                    }
+                    for (let info of infos)
+                        if (info.get_file_type() === Gio.FileType.REGULAR) sizes.set(info.get_name(), info.get_size());
+                    step();
+                });
+            };
+            step();
+        });
 };
 
 // Delete, in the background, the files in `dir` (not its subfolders) for which

@@ -93,7 +93,10 @@ with an EXIF orientation tag (JPEG) are shown upright, in wallpapers and thumbna
 
 - Runtime data lives in `~/.local/share/wallshift/` (current images, history,
   pause flags, trashed paths, per-monitor config, the composite wallpaper).
-  Carousel thumbnails are kept in `~/.cache/wallshift/thumbnails/`; a couple of
+  Carousel thumbnails are kept in `~/.cache/wallshift/thumbnails/`. They are made
+  ahead of time, in the background at low priority, starting a minute after login
+  (about 40 ms of CPU and 10 KB of disk per image, once), so scrolling the carousel
+  doesn't wait for them; a couple of
   minutes after login, the thumbnails of images no longer in your folders are
   deleted (not while a chosen folder is missing, such as an unplugged drive).
   Nothing is written to gsettings except the final wallpaper URI and picture option.

@@ -34,6 +34,7 @@ const ThumbnailCache  = ThumbnailCacheModule.ThumbnailCache;
 const Actions         = require('./modules/Actions');
 const Rotation        = require('./modules/Rotation');
 const MonitorConfig   = require('./modules/MonitorConfig');
+const CarouselLayout  = require('./modules/CarouselLayout');
 
 // normalizePath / absoluteDirOr live in Utils.js (testable outside Cinnamon).
 const normalizePath = Utils.normalizePath;
@@ -62,6 +63,12 @@ function shortcutName(s) { return 'wallshift-' + s.key; }
 // The thumbnail clean-up waits this long after startup, out of the way of the
 // first wallpaper and of anything else starting with the session.
 const PRUNE_DELAY_SECONDS = 120;
+
+// Thumbnails are made ahead of time a minute after startup, out of the way of
+// the first wallpaper; after that, a few seconds after new images or a new
+// thumbnail size, once things have settled.
+const PRECACHE_FIRST_DELAY_SECONDS = 60;
+const PRECACHE_DELAY_SECONDS       = 5;
 
 class WallshiftApplet extends Applet.IconApplet {
 
@@ -93,6 +100,9 @@ class WallshiftApplet extends Applet.IconApplet {
         this._shortcutsRegistered  = false;  // keyboard shortcuts handed to Cinnamon
         this._pruneTimerId         = 0;      // the once-a-session thumbnail clean-up, pending
         this._pruned               = false;
+        this._precacheTimerId      = 0;      // making thumbnails ahead of time, pending
+        this._precacheStarted      = false;  // the first run has been asked for
+        this._precacheLogged       = false;
 
         // ── Directories ────────────────────────────────────────────────────────
         this._stateDir = GLib.get_home_dir() + '/.local/share/wallshift';
@@ -189,6 +199,7 @@ class WallshiftApplet extends Applet.IconApplet {
 
         let carousel = () => {
             if (this._carouselManager) this._carouselManager.setOptions(this._carouselOptions());
+            this._schedulePrecache();    // a new thumbnail size needs its own thumbnails
         };
         this._settings.bind('carousel-edge',          '_carouselEdge',        carousel);
         this._settings.bind('carousel-thumb-size',    '_carouselThumbSize',   carousel);
@@ -375,6 +386,68 @@ class WallshiftApplet extends Applet.IconApplet {
         });
     }
 
+    // ── Thumbnails ahead of time ───────────────────────────────────────────────
+    //
+    // Every image a carousel could show gets its thumbnail made in the background
+    // (ThumbnailCache.precache: one low-priority worker, carousel requests first),
+    // so scrolling never waits for one.
+
+    _schedulePrecache() {
+        if (this._destroyed) return;
+        if (!this._precacheStarted) {
+            if (this._precacheTimerId) return;          // the first run keeps its minute
+            this._precacheTimerId = GLib.timeout_add_seconds(GLib.PRIORITY_LOW, PRECACHE_FIRST_DELAY_SECONDS,
+                () => this._runPrecache());
+            return;
+        }
+        if (this._precacheTimerId) GLib.source_remove(this._precacheTimerId);
+        this._precacheTimerId = GLib.timeout_add_seconds(GLib.PRIORITY_LOW, PRECACHE_DELAY_SECONDS,
+            () => this._runPrecache());
+    }
+
+    _runPrecache() {
+        this._precacheTimerId = 0;
+        this._precacheStarted = true;
+        if (this._destroyed || !this._thumbnailCache) return GLib.SOURCE_REMOVE;
+        let jobs = this._precacheJobs();
+        if (jobs.length) {
+            this._thumbnailCache.precache(jobs, made => {
+                if (made > 0 && !this._precacheLogged) {
+                    this._precacheLogged = true;
+                    Utils.log('Made ' + made + ' carousel thumbnails ahead of time');
+                }
+            });
+        }
+        return GLib.SOURCE_REMOVE;
+    }
+
+    // What each monitor's carousel would show, at that monitor's thumbnail size
+    // (portrait monitors use the turned size), nearest its current image first
+    // (the carousel opens there), the monitors taking turns.
+    _precacheJobs() {
+        let opts = this._carouselOptions();
+        let lists = [];
+        for (let mon of (this._monitorManager ? this._monitorManager.getMonitors() : [])) {
+            let pool = this._syncPool || this._imagePools.get(mon.name);
+            if (!pool) continue;
+            let images = pool.getImages();
+            if (!images.length) continue;
+            let size = CarouselLayout.thumbSize(opts.thumbSize, mon.width < mon.height);
+            let rec = this._stateManager.getMonitorRecord(mon.name);
+            let at = Math.max(0, images.indexOf(rec ? rec.currentImage : null));
+            let order = [];
+            for (let d = 0; order.length < images.length; d++) {
+                if (at + d < images.length) order.push(images[at + d]);
+                if (d > 0 && at - d >= 0) order.push(images[at - d]);
+            }
+            lists.push(order.map(imagePath => ({ imagePath, w: size.w, h: size.h })));
+        }
+        let jobs = [];
+        for (let i = 0; lists.some(l => i < l.length); i++)
+            for (let l of lists) if (i < l.length) jobs.push(l[i]);
+        return jobs;   // the cache drops repeats (two monitors on one folder and size)
+    }
+
     // Every folder the user chose (the wallpaper folder, and in independent mode
     // each enabled monitor's own) exists right now.
     _chosenFoldersPresent() {
@@ -445,6 +518,7 @@ class WallshiftApplet extends Applet.IconApplet {
                 Utils.warn('No images found in any configured folder');
             }
             this._schedulePrune();       // once a session; uses the pools current then
+            this._schedulePrecache();
             if (this._folderWatcher) this._folderWatcher.setFolders(this._poolFolders());
             if (onDone) onDone();
         };
@@ -482,6 +556,7 @@ class WallshiftApplet extends Applet.IconApplet {
                 if (d.added || d.removed) changed = true;
             }
             if (!changed) return;
+            this._schedulePrecache();    // thumbnails for the new images
             this._updateTooltip();
             if (this._carouselManager) this._carouselManager.updatePools(this._imagePools, this._syncPool);
         });
@@ -1128,6 +1203,7 @@ class WallshiftApplet extends Applet.IconApplet {
 
         this._stopTimer();
         if (this._pruneTimerId) { GLib.source_remove(this._pruneTimerId); this._pruneTimerId = 0; }
+        if (this._precacheTimerId) { GLib.source_remove(this._precacheTimerId); this._precacheTimerId = 0; }
         this._unregisterShortcuts();     // global keybindings outlive the applet otherwise
         if (this._scrollSigId) { this.actor.disconnect(this._scrollSigId); this._scrollSigId = 0; }
         if (this._enterSigId)  { this.actor.disconnect(this._enterSigId);  this._enterSigId  = 0; }
