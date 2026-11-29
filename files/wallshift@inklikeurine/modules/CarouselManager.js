@@ -208,7 +208,7 @@ var CarouselManager = class CarouselManager {
 
     _getImagesFor(monitorName) {
         let pool = this._syncPool || this._imagePools.get(monitorName);
-        return pool ? pool.getImages().slice() : [];
+        return pool ? pool.getImages() : [];      // a fresh sorted copy already
     }
 
     _getCurrentImage(monitorName) {
@@ -260,8 +260,9 @@ class Carousel {
         }
     }
 
+    // images: a list of its own (from the pool's getImages()), kept and edited here.
     refreshImages(images) {
-        this._images = images.slice();
+        this._images = images;
         this._rebuildStrip();
         this._scrollToCurrentImage();
     }
