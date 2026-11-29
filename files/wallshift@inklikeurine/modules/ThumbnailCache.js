@@ -2,7 +2,7 @@
 //
 // Cache directory: <base>/thumbnails/, the applet's base being ~/.cache/wallshift
 // (0.3.0; it was ~/.local/share/wallshift — moveOldCache() carries it over).
-// Cache key: MD5 of the absolute image path + size suffix + '.jpg'
+// Cache key: thumbKey(absolute image path) + size suffix + '.jpg'
 //   250×140 (landscape, medium): _l250    140×250 (portrait, medium): _p250
 //   any other size W×H:          _WxH     (the carousel's small / large sizes)
 //
@@ -25,6 +25,16 @@ const LIST_BATCH  = 200;     // directory entries read per step when cleaning up
 // The files this cache writes: <md5 of the image path><size suffix>.jpg, and the
 // .part file imagetool writes first. Anything else in the folder is left alone.
 const CACHE_NAME = /^([0-9a-f]{32})_[0-9a-z]+\.jpg(\.part)?$/;
+
+// Thumbnail format version, hashed into every cache name. Raised when thumbnails
+// already made would now come out differently, so they are all made again and
+// the clean-up (prune) deletes the old ones. 1: up to 0.2.3, the path alone was
+// hashed; 2: photos turned upright by their EXIF orientation (#7).
+const THUMB_VERSION = 2;
+
+var thumbKey = function(imagePath) {
+    return GLib.compute_checksum_for_string(GLib.ChecksumType.MD5, THUMB_VERSION + ':' + imagePath, -1);
+};
 
 // The medium sizes keep their pre-0.1.0 suffixes so existing caches stay valid.
 function sizeSuffix(w, h) {
@@ -68,9 +78,7 @@ var ThumbnailCache = class ThumbnailCache {
     // Returns the expected cache path for an image at w×h px.
     // Does NOT check whether the file exists — use ensureThumbnail for that.
     getThumbnailPath(imagePath, w, h) {
-        let hash = GLib.compute_checksum_for_string(
-            GLib.ChecksumType.MD5, imagePath, -1);
-        return this._cacheDir + '/' + hash + sizeSuffix(w, h) + '.jpg';
+        return this._cacheDir + '/' + thumbKey(imagePath) + sizeSuffix(w, h) + '.jpg';
     }
 
     // Ensures a thumbnail exists for the given image.
@@ -116,14 +124,14 @@ var ThumbnailCache = class ThumbnailCache {
     }
 
     // Delete the thumbnails of every image not in `imagePaths` (the images the
-    // pools hold now: trashed, deleted or moved ones are not), and any .part
+    // pools hold now: trashed, deleted or moved ones are not), thumbnails made
+    // by an older THUMB_VERSION, and any .part
     // file a crashed run left. All in the background, a batch of directory
     // entries at a time. done(removed, bytes) when finished (not after destroy()).
     prune(imagePaths, done) {
         if (this._destroyed || this._cleaning) return;
         let keep = new Set();
-        for (let p of imagePaths)
-            keep.add(GLib.compute_checksum_for_string(GLib.ChecksumType.MD5, p, -1));
+        for (let p of imagePaths) keep.add(thumbKey(p));
         let cancellable = new Gio.Cancellable();
         this._cleaning = cancellable;
         deleteFiles(this._cacheDir, name => {
