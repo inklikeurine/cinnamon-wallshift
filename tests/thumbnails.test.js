@@ -54,7 +54,7 @@ T.runAsync('a screenful of thumbnails: two workers, every callback, bad files is
     T.eq(tc._queue.length, imgs.length, 'duplicate did not add a job');
 }, 30);
 
-T.runAsync('cached thumbnail: answered at once, no process; cache names unchanged', done => {
+T.runAsync('cached thumbnail: answered at once, no process; size suffixes unchanged', done => {
     const dir = T.tmpDir('thumbs-cached');
     const tc = new ThumbnailCache(dir, tool);
     const p = image(dir, 'c.jpg', 320, 200);
