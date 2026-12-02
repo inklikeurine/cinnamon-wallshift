@@ -3,6 +3,54 @@
 All notable changes to Wallshift are recorded here.
 Versions follow `metadata.json` (`version`).
 
+## [0.3.0] — 2026-12-01
+
+### Added
+- Keyboard shortcuts for Next wallpaper, Previous wallpaper, Pause or resume,
+  Swap images, and Show or hide the carousel (on the monitor under the mouse
+  pointer). None are set until you choose them, in the settings window's
+  General page under *Keyboard shortcuts*.
+- Images you add to a wallpaper folder, or to any folder inside it, join the
+  rotation a few seconds later, and images you delete leave it, without a
+  restart. The current wallpaper stays, and "Random (no repeats)" carries on
+  with its current round. Up to 200 folders are watched; a folder with more
+  inside it is checked every 30 minutes instead.
+- Carousel thumbnails are made ahead of time, quietly in the background,
+  starting a minute after login, so scrolling the carousel no longer waits for
+  them. Images near each monitor's current wallpaper come first.
+
+### Fixed
+- Photos stored sideways with a rotation tag (EXIF orientation, as phones and
+  cameras write them) now show upright, in wallpapers and in carousel
+  thumbnails.
+- Collapsing the carousel to its tab no longer hides Favorite and Trash.
+- Scrolling or jumping across the carousel no longer makes the desktop hitch:
+  thumbnails load in the background.
+- Old thumbnails no longer pile up. Once a session, two minutes after login,
+  the thumbnails of images no longer in your folders are deleted (not while a
+  chosen folder is missing, such as an unplugged drive).
+
+### Changed
+- Thumbnails moved to `~/.cache/wallshift/thumbnails`, the folder for files
+  that can be made again; existing ones are moved at the first start. The
+  wallpaper image stays in `~/.local/share/wallshift/cache`.
+- Every thumbnail is made once more after updating, so photos show upright.
+- Less disk writing on each wallpaper change: Wallshift's saved state is
+  written in the background, and the desktop background settings are written
+  once per change instead of twice.
+
+### Updating
+- Older versions could leave a few files behind that nothing uses any more.
+  To remove them, run this once in a terminal. It is safe while Wallshift is
+  running, and does nothing if the files aren't there:
+
+  ```sh
+  rm -f ~/.local/share/wallshift/cache/current_wallpaper.jpg \
+        ~/.local/share/wallshift/cache/current_wallpaper.png \
+        ~/.local/share/wallshift/cache/compositing_*.jpg \
+        ~/.local/share/wallshift/monitors-cache.json
+  ```
+
 ## [0.2.3] — 2026-11-09
 
 ### Fixed
