@@ -43,7 +43,10 @@ Purely local — no downloads, no internet.
 
 ## Install
 
-Follow the instructions on the [release page](https://github.com/inklikeurine/cinnamon-wallshift/releases)
+Follow the instructions on the [release page](https://github.com/inklikeurine/cinnamon-wallshift/releases).
+They copy the applet's folder, `files/wallshift@inklikeurine`, into
+`~/.local/share/cinnamon/applets/`; then add Wallshift from
+*System Settings → Applets*.
 
 ## Usage
 
