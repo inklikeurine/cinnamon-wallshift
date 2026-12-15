@@ -8,6 +8,8 @@
     "(globalThis.__wallshiftPrev = imports.ui.appletManager.getRunningInstancesForUuid('wallshift@inklikeurine')[0]) instanceof Object"
   ],
   "evals": [
+    "(function(){ let has = true; try { imports.gi.CinnamonBg; } catch (e) { has = false; } const a = imports.ui.appletManager.getRunningInstancesForUuid('wallshift@inklikeurine')[0]; return (a._backgroundList !== null) === has && globalThis.__wallshiftPrev._backgroundList === null; })()",
+    "(function(){ let Bg; try { Bg = imports.gi.CinnamonBg; } catch (e) { return true; } const Gio = imports.gi.Gio; const a = imports.ui.appletManager.getRunningInstancesForUuid('wallshift@inklikeurine')[0]; const l = a._backgroundList._list; if (a._compositeInProgress || l.get_mode() !== Bg.Mode.INDEPENDENT) return false; const items = []; for (let i = 0; i < l.get_n_items(); i++) items.push(l.get_item(i)); const mons = a._monitorManager.getMonitors().filter(m => a._getSlotConfig(m.name).enabled && a._stateManager.getMonitorRecord(m.name) && a._stateManager.getMonitorRecord(m.name).currentImage); return mons.length > 0 && mons.every(m => items.some(it => it.connector === m.name && it.picture_uri === Gio.File.new_for_path(a._stateManager.getMonitorRecord(m.name).currentImage).get_uri())); })()",
     "globalThis.__wallshiftPrev._folderWatcher === null && (function(){ const w = imports.ui.appletManager.getRunningInstancesForUuid('wallshift@inklikeurine')[0]._folderWatcher; return w !== null && w.watchedCount <= 200; })()",
     "imports.ui.appletManager.getRunningInstancesForUuid('wallshift@inklikeurine').length === 1",
     "imports.ui.appletManager.getRunningInstancesForUuid('wallshift@inklikeurine')[0] !== globalThis.__wallshiftPrev",

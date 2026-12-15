@@ -27,6 +27,7 @@ const MonitorManager  = require('./modules/MonitorManager').MonitorManager;
 const ImagePoolModule = require('./modules/ImagePool');
 const ImagePool       = ImagePoolModule.ImagePool;
 const Compositor      = require('./modules/Compositor').Compositor;
+const BackgroundListModule = require('./modules/BackgroundList');
 const FolderWatcher   = require('./modules/FolderWatcher').FolderWatcher;
 const CarouselManager = require('./modules/CarouselManager').CarouselManager;
 const ThumbnailCacheModule = require('./modules/ThumbnailCache');
@@ -132,6 +133,10 @@ class WallshiftApplet extends Applet.IconApplet {
 
         let toolPath = metadata.path + '/imagetool.py';
         this._compositor = new Compositor(this._cacheDir, toolPath);
+        // Cinnamon 6.8 and newer: each monitor gets its own image through
+        // Cinnamon's wallpaper library. Cinnamon 6.6 has none: the composite.
+        let bgLibrary = BackgroundListModule.findLibrary();
+        this._backgroundList = bgLibrary ? new BackgroundListModule.BackgroundList(bgLibrary) : null;
 
         // ── Carousel ───────────────────────────────────────────────────────────
         if (ThumbnailCacheModule.moveOldCache(this._stateDir + '/thumbnails',
@@ -691,9 +696,22 @@ class WallshiftApplet extends Applet.IconApplet {
         else      Utils.warn('No previous image in history for ' + monitorName);
     }
 
-    // Core async pipeline: compositor → apply → save state → notify.
+    // Core async pipeline: set the wallpaper → save state → notify.
+    // Cinnamon 6.8+: each monitor's own image (BackgroundList.js).
+    // Cinnamon 6.6:  one composite across every monitor (Compositor.js).
     _compose(monitors, assignments, isNewChange, monitorImages) {
         this._compositeInProgress = true;
+
+        if (this._backgroundList) {
+            this._backgroundList.apply(monitors, assignments, err => {
+                this._compositeInProgress = false;
+                if (this._destroyed) return;
+                if (err) Utils.error('Setting the wallpaper failed: ' + err.message);
+                else     this._wallpaperChanged(monitors, isNewChange, monitorImages);
+                this._checkPending();
+            });
+            return;
+        }
 
         this._compositor.compose(monitors, assignments, (err, outputPath, pictureOptions) => {
             this._compositeInProgress = false;
@@ -703,36 +721,40 @@ class WallshiftApplet extends Applet.IconApplet {
                 Utils.error('Compositor failed: ' + err.message);
             } else {
                 this._applyWallpaper(outputPath, pictureOptions);
-
-                if (isNewChange && monitorImages) {
-                    // Monitors whose image actually changed (the rest were carried forward).
-                    let changed = Rotation.changedMonitors(this._rotationView(), monitors, monitorImages);
-                    for (let name in monitorImages) {
-                        this._stateManager.setMonitorCurrentImage(name, monitorImages[name]);
-                    }
-                    if (this._historyPosition === 0) {
-                        this._stateManager.pushHistory(monitorImages);
-                    }
-                    this._stateManager.save();
-
-                    for (let name in monitorImages) {
-                        this._carouselManager.onWallpaperChanged(
-                            name, monitorImages[name]);
-                    }
-
-                    if (this._showNotifications) {
-                        let entries = changed.map(m =>
-                            ({ displayName: m.displayName || m.name, path: monitorImages[m.name] }));
-                        if (entries.length)
-                            this._notify(_('Wallpaper changed'), Utils.changeNotificationBody(entries));
-                    }
-                }
-
-                this._updateTooltip();
+                this._wallpaperChanged(monitors, isNewChange, monitorImages);
             }
 
             this._checkPending();
         });
+    }
+
+    // The new wallpaper is showing: remember it, tell the carousel, notify.
+    _wallpaperChanged(monitors, isNewChange, monitorImages) {
+        if (isNewChange && monitorImages) {
+            // Monitors whose image actually changed (the rest were carried forward).
+            let changed = Rotation.changedMonitors(this._rotationView(), monitors, monitorImages);
+            for (let name in monitorImages) {
+                this._stateManager.setMonitorCurrentImage(name, monitorImages[name]);
+            }
+            if (this._historyPosition === 0) {
+                this._stateManager.pushHistory(monitorImages);
+            }
+            this._stateManager.save();
+
+            for (let name in monitorImages) {
+                this._carouselManager.onWallpaperChanged(
+                    name, monitorImages[name]);
+            }
+
+            if (this._showNotifications) {
+                let entries = changed.map(m =>
+                    ({ displayName: m.displayName || m.name, path: monitorImages[m.name] }));
+                if (entries.length)
+                    this._notify(_('Wallpaper changed'), Utils.changeNotificationBody(entries));
+            }
+        }
+
+        this._updateTooltip();
     }
 
     _checkPending() {
@@ -1216,6 +1238,10 @@ class WallshiftApplet extends Applet.IconApplet {
             this._monitorConfigMonitor = null;
         }
         this._bgSettings = null;         // no signals on it; just let it go
+        if (this._backgroundList) {      // Cinnamon 6.8 wallpaper list: signals, wait timer
+            this._backgroundList.destroy();
+            this._backgroundList = null;
+        }
         if (this._folderWatcher) {       // file monitors, walks, settle and poll timers
             this._folderWatcher.destroy();
             this._folderWatcher = null;

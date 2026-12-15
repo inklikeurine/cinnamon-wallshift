@@ -2,8 +2,9 @@
 
 Rotates your desktop wallpaper from local image folders on a timer, with real
 multi-monitor support: each monitor can have its own folder, scaling mode and
-pause state, composited into one spanned wallpaper. Or switch on Sync mode to
-show the same image everywhere.
+pause state. On Cinnamon 6.8 each monitor is given its own image directly; on
+Cinnamon 6.6 the images are composited into one spanned wallpaper. Or switch on
+Sync mode to show the same image everywhere.
 
 Purely local — no downloads, no internet.
 
@@ -35,9 +36,9 @@ Purely local — no downloads, no internet.
 ## Requirements
 
 - Cinnamon 6.6+ on X11 (Linux Mint 22.3+). Wayland sessions are not supported.
-- Nothing else to install: multi-monitor compositing and carousel thumbnails use
-  GdkPixbuf (the image library Cinnamon loads wallpapers with) through Python,
-  both part of every Cinnamon install.
+- Nothing else to install: carousel thumbnails (and, on Cinnamon 6.6, multi-monitor
+  compositing) use GdkPixbuf (the image library Cinnamon loads wallpapers with)
+  through Python, both part of every Cinnamon install.
 - The settings window uses Cinnamon's own settings modules (part of `cinnamon`)
   and `python3-xapp`, both installed with Cinnamon on Linux Mint.
 
@@ -87,14 +88,19 @@ with an EXIF orientation tag (JPEG) are shown upright, in wallpapers and thumbna
 ## Notes / caveats
 
 - Runtime data lives in `~/.local/share/wallshift/` (current images, history,
-  pause flags, trashed paths, per-monitor config, the composite wallpaper).
+  pause flags, trashed paths, per-monitor config and, on Cinnamon 6.6, the
+  composite wallpaper).
   Carousel thumbnails are kept in `~/.cache/wallshift/thumbnails/`. They are made
   ahead of time, in the background at low priority, starting a minute after login
   (about 40 ms of CPU and 10 KB of disk per image, once), so scrolling the carousel
   doesn't wait for them; a couple of
   minutes after login, the thumbnails of images no longer in your folders are
   deleted (not while a chosen folder is missing, such as an unplugged drive).
-  Nothing is written to gsettings except the final wallpaper URI and picture option.
+  Nothing is written to gsettings except the wallpaper itself. On Cinnamon 6.6
+  that is the composite's URI and picture option. On Cinnamon 6.8 it is each
+  monitor's own image and fit, in Cinnamon's per-monitor wallpaper list; Wallshift
+  sets *System Settings → Backgrounds* to one picture per monitor for that, and
+  a monitor Wallshift doesn't rotate keeps the picture it had.
 - Network requests: none.
 - X11 only: the spanned-composite approach and the `org.cinnamon.desktop.background`
   path do not apply to Wayland.

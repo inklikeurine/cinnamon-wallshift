@@ -1,0 +1,179 @@
+// BackgroundList.js — Sets each monitor's wallpaper on Cinnamon 6.8 and newer.
+//
+// Cinnamon 6.8 draws wallpapers itself, one picture per monitor, through its
+// CinnamonBg library (the same one its Backgrounds settings use). Wallshift puts
+// that library in its "independent" mode, one entry per monitor, and gives each
+// monitor's entry the original image file and its fit. No composite is built.
+// On Cinnamon 6.6 the library does not exist; Compositor.js is used instead.
+//
+// The list loads asynchronously: it is empty until Cinnamon reports the monitors,
+// about a second after it is made, and switching the mode rebuilds it, again
+// reported later. A change asked for meanwhile waits, and fails after
+// READY_TIMEOUT_SECONDS so the applet is never stuck waiting.
+
+const GLib = imports.gi.GLib;
+const Gio  = imports.gi.Gio;
+
+const READY_TIMEOUT_SECONDS = 15;
+
+// Wallshift's scaling names → the fit Cinnamon stores (the same as on 6.6).
+var PICTURE_OPTIONS = {
+    'zoom':    'zoom',
+    'fit':     'scaled',
+    'stretch': 'stretched',
+    'center':  'centered',
+    'tile':    'wallpaper'
+};
+
+// Cinnamon's wallpaper library, or null where there is none (Cinnamon 6.6).
+var findLibrary = function() {
+    try {
+        return imports.gi.CinnamonBg;
+    } catch (e) {
+        return null;
+    }
+};
+
+var BackgroundList = class BackgroundList {
+
+    // Bg: the CinnamonBg library (findLibrary()); tests pass a stand-in.
+    // timeoutSeconds: how long a change waits for the list (tests shorten it).
+    constructor(Bg, timeoutSeconds) {
+        this._Bg      = Bg;
+        this._timeout = timeoutSeconds || READY_TIMEOUT_SECONDS;
+        this._list    = Bg.List.new();
+        this._pending = null;       // { assignments, callbacks, switched }
+        this._timerId = 0;
+        this._saved   = new Set();  // monitors whose entry Wallshift has fully saved
+        this._unmatched = null;     // the last assignments, while one had no entry yet
+        this._signalIds = [
+            this._list.connect('config-changed',   () => this._flush()),
+            this._list.connect('monitors-changed', () => this._onMonitorsChanged()),
+        ];
+    }
+
+    // Show each monitor's assigned image.
+    //
+    // monitors:    Monitor[] (only the names are used; Cinnamon has the layout)
+    // assignments: { 'DP-1': { path: '/img.jpg', scaling: 'zoom' }, ... }
+    //              Monitors without one keep the picture they have.
+    // callback:    function(err), once the settings are written or have failed
+    //
+    // A change asked for while an earlier one still waits joins it (the newer
+    // image wins for a monitor in both), and both callbacks get the result.
+    apply(monitors, assignments, callback) {
+        let p = this._pending;
+        if (p) {
+            p.assignments = Object.assign({}, p.assignments, assignments);
+            p.callbacks.push(callback);
+        } else {
+            this._pending = { assignments, callbacks: [callback], switched: false };
+            this._armTimeout();
+        }
+        this._flush();
+    }
+
+    destroy() {
+        if (this._list) {
+            for (let id of this._signalIds) this._list.disconnect(id);
+            this._signalIds = [];
+            this._list = null;
+        }
+        this._clearTimeout();
+        this._pending = null;      // its callbacks are never called; the applet is gone
+        this._unmatched = null;
+    }
+
+    // ── Internal ───────────────────────────────────────────────────────────────
+
+    // A monitor Wallshift knows about but the list did not have yet (just
+    // plugged in) gets its image once the list has it.
+    _onMonitorsChanged() {
+        if (!this._pending && this._unmatched) {
+            this._pending = { assignments: this._unmatched, callbacks: [], switched: false };
+            this._unmatched = null;
+            this._armTimeout();
+        }
+        this._flush();
+    }
+
+    _ready() {
+        return this._list.get_monitor_infos().length > 0 && this._list.get_n_items() > 0;
+    }
+
+    _flush() {
+        let p = this._pending;
+        if (!p || !this._ready()) return;
+
+        // One entry per monitor. The switch is written at once but the list
+        // rebuilds later and says so with config-changed, which calls this again.
+        if (this._list.get_mode() !== this._Bg.Mode.INDEPENDENT) {
+            if (!p.switched) {
+                p.switched = true;
+                this._list.set_mode(this._Bg.Mode.INDEPENDENT);
+            }
+            return;
+        }
+
+        let fullSave = p.switched, changed = false, matched = 0;
+        for (let i = 0; i < this._list.get_n_items(); i++) {
+            let item = this._list.get_item(i);
+            let asgn = p.assignments[item.connector];
+            if (!asgn || !asgn.path) continue;
+            matched++;
+            let uri  = Gio.File.new_for_path(asgn.path).get_uri();
+            let opts = PICTURE_OPTIONS[asgn.scaling] || 'zoom';
+            if (item.picture_uri !== uri) { item.picture_uri = uri; changed = true; }
+            if (item.picture_options !== opts) { item.picture_options = opts; fullSave = true; }
+            if (!this._saved.has(item.connector)) fullSave = true;
+        }
+
+        this._pending = null;
+        this._clearTimeout();
+        let wanted = Object.keys(p.assignments).filter(n => p.assignments[n] && p.assignments[n].path).length;
+        this._unmatched = matched < wanted ? p.assignments : null;
+        if (wanted > 0 && matched === 0) {
+            this._finish(p, new Error('none of the monitors is in Cinnamon\'s wallpaper list'));
+            return;
+        }
+        try {
+            // A rotation moves pictures only, and save_pictures() leaves every
+            // other stored entry as it was (a monitor unplugged right now keeps
+            // its own). A new fit, the mode switch, or a monitor not yet saved
+            // this session needs the whole list written.
+            if (fullSave) {
+                this._list.save();
+                for (let i = 0; i < this._list.get_n_items(); i++)
+                    this._saved.add(this._list.get_item(i).connector);
+            } else if (changed) {
+                this._list.save_pictures();
+            }
+        } catch (e) {
+            this._finish(p, e);
+            return;
+        }
+        this._finish(p, null);
+    }
+
+    _finish(p, err) {
+        for (let cb of p.callbacks) cb(err);
+    }
+
+    _armTimeout() {
+        this._clearTimeout();
+        this._timerId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, this._timeout, () => {
+            this._timerId = 0;
+            let p = this._pending;
+            this._pending = null;
+            if (p) this._finish(p, new Error('Cinnamon\'s wallpaper list did not load'));
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _clearTimeout() {
+        if (this._timerId) {
+            GLib.source_remove(this._timerId);
+            this._timerId = 0;
+        }
+    }
+};
