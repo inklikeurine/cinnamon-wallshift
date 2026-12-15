@@ -4,7 +4,7 @@ section on the General page made of Cinnamon's own keybinding rows (the ones
 its native settings window uses, collision check included), writing the
 shortcut into the applet's settings file; and, with Wallshift on no panel, a
 note instead of a crash. HOME is a temp dir, GSettings is in memory and
-nothing reaches the running Cinnamon."""
+nothing reaches the running Cinnamon. Runs on Cinnamon 6.6 and 6.8."""
 import importlib.util, json, os, shutil, sys, tempfile
 
 APPLET = sys.argv[1]
@@ -31,7 +31,12 @@ check(all(d[k]['type'] == 'keybinding' and d[k]['value'] == '' for k in SHORTCUT
 
 if os.environ.get('DISPLAY'):
     from gi.repository import Gtk, Gio
-    import KeybindingTable
+    # The keybinding table module the settings widgets really use, found through
+    # them: Cinnamon 6.6 imports it as `KeybindingTable`, 6.8 as `bin.KeybindingTable`,
+    # and Python keeps those as two separate copies, so a plain import would patch
+    # a copy 6.8's widgets never call.
+    import JsonSettingsWidgets
+    KeybindingTable = sys.modules[JsonSettingsWidgets.Keybinding.__module__].KeybindingTable
     sent = []
     KeybindingTable.KeybindingTable._proxy_send_kb_changed = lambda self, kb: sent.append(kb.key)
     def pump():
