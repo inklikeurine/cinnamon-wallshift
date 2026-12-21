@@ -47,8 +47,8 @@ var managedMonitors = function(view, monitors, sync) {
 
 var turnedOffText = function(names, everyMonitor) {
     if (everyMonitor)
-        return _('Wallshift turned off Cinnamon\u2019s slideshow.');
-    return _('Wallshift turned off Cinnamon\u2019s slideshow on %s.').replace('%s', names.join(', '));
+        return _('Wallshift turned off Cinnamon\u2019s slideshow. Removing Wallshift turns it back on.');
+    return _('Wallshift turned off Cinnamon\u2019s slideshow on %s. Removing Wallshift turns it back on.').replace('%s', names.join(', '));
 };
 
 var pausedText = function(names, everyMonitor) {

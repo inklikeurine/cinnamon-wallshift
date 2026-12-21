@@ -556,5 +556,13 @@ T.run('the 6.6 switch can be put back on once, and not when it is on already (Q8
     settings().set_boolean(KEY, false);
 });
 
+T.run('the notices that Wallshift turned the slideshow off say that removing Wallshift turns it back on (Q8)', () => {
+    const tail = ' Removing Wallshift turns it back on.';
+    T.ok(Slideshow.turnedOffText(['A (DP-1)'], false).endsWith('on A (DP-1).' + tail), '6.8: ' + Slideshow.turnedOffText(['A (DP-1)'], false));
+    T.ok(Slideshow.turnedOffText([], true).endsWith('slideshow.' + tail), '6.6: ' + Slideshow.turnedOffText([], true));
+    T.ok(!Slideshow.pausedText(['A (DP-1)'], false).includes('Removing Wallshift'), 'the paused notice is as it was');
+    T.ok(!Slideshow.pausedText([], true).includes('Removing Wallshift'), 'and on 6.6');
+});
+
 delete globalThis.global.settings;
 T.exit();
