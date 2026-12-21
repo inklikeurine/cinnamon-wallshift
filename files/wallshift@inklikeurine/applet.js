@@ -145,7 +145,7 @@ class WallshiftApplet extends Applet.IconApplet {
         if (this._backgroundList) {
             this._backgroundList.managedNow     = () => this._monitorManager
                 ? this._managedNames(this._monitorManager.getMonitors()) : [];
-            this._backgroundList.onSlideshowOff = names => this._onSlideshowOff(names);
+            this._backgroundList.onSlideshowOff = (names, mode) => this._onSlideshowOff(names, mode);
             this._backgroundList.onSlideshowOn  = names => this._onSlideshowOn(names);
         } else {
             this._slideshow = new Slideshow.LegacySlideshow(() => this._onLegacySlideshowOn());
@@ -773,9 +773,12 @@ class WallshiftApplet extends Applet.IconApplet {
     }
 
     // A change just turned Cinnamon's slideshow off (on `connectors`; null on 6.6,
-    // where it is one switch for every monitor). Said once, when it happens.
-    _onSlideshowOff(connectors) {
+    // where it is one switch for every monitor). Said once, when it happens, and
+    // remembered, to put back if Wallshift is removed (_restoreSlideshow, Q8).
+    // mode: the background mode the user had, when this change left it (6.8).
+    _onSlideshowOff(connectors, mode) {
         if (this._destroyed) return;
+        this._rememberSlideshow(connectors, mode || null);
         this._notify(_('Wallshift'), Slideshow.turnedOffText(connectors ? this._monitorLabels(connectors) : [], !connectors));
     }
 
@@ -783,6 +786,7 @@ class WallshiftApplet extends Applet.IconApplet {
     // (6.8). Wallshift does not fight it: those monitors are paused.
     _onSlideshowOn(connectors) {
         if (this._destroyed || !this._stateManager) return;
+        this._forgetSlideshow(connectors);          // theirs now: nothing of ours to put back there
         for (let c of connectors) this._stateManager.setMonitorPaused(c, true);
         this._updateTooltip();
         this._notify(_('Wallshift'), Slideshow.pausedText(this._monitorLabels(connectors), false));
@@ -794,9 +798,72 @@ class WallshiftApplet extends Applet.IconApplet {
         if (this._destroyed || !this._stateManager || !this._monitorManager) return;
         let names = this._managedNames(this._monitorManager.getMonitors());
         if (!names.length) return;
+        this._forgetSlideshow(null);
         for (let c of names) this._stateManager.setMonitorPaused(c, true);
         this._updateTooltip();
         this._notify(_('Wallshift'), Slideshow.pausedText([], true));
+    }
+
+    // ── Removing Wallshift puts the slideshow back (Q8) ───────────────────────────
+    //
+    // What Wallshift turned off is kept in state.json (Slideshow.js says what);
+    // when Wallshift is removed for good, only that is turned back on.
+
+    // The kind of record this Cinnamon takes: the 6.8 wallpaper list, or 6.6's switch.
+    _slideshowKind() {
+        return this._backgroundList ? Slideshow.KIND_LIST : Slideshow.KIND_SWITCH;
+    }
+
+    // Keeping the record is a courtesy for later: if it fails, the notice and the
+    // pause that go with it still happen.
+    _rememberSlideshow(connectors, mode) {
+        try {
+            let kind = this._slideshowKind();
+            let old = Slideshow.cleanRecord(this._stateManager.getSlideshowRestore(), kind);
+            this._stateManager.setSlideshowRestore(Slideshow.addToRecord(old, kind, connectors || [], mode));
+        } catch (e) {
+            Utils.warn('Could not keep a record of the slideshow Wallshift turned off: ' + e.message);
+        }
+    }
+
+    // The user turned the slideshow on again on these connectors (null: on 6.6).
+    _forgetSlideshow(connectors) {
+        try {
+            let rec = Slideshow.cleanRecord(this._stateManager.getSlideshowRestore(), this._slideshowKind());
+            if (rec) this._stateManager.setSlideshowRestore(Slideshow.dropFromRecord(rec, connectors));
+        } catch (e) {
+            Utils.warn('Could not update the record of the slideshow Wallshift turned off: ' + e.message);
+        }
+    }
+
+    // Is this a removal for good? Cinnamon calls on_applet_removed_from_panel() for a
+    // reload or an update as well, and its deleteConfig is always false for an applet
+    // that allows one instance. What differs is the list of applets on the panels:
+    // after a removal Wallshift is no longer in it; a reload leaves it there. Unsure
+    // (the list can't be read): not a removal.
+    _removedForGood() {
+        try {
+            let uuid = this._uuid || this._metadata.uuid;
+            return !global.settings.get_strv('enabled-applets').some(e => e.split(':')[3] === uuid);
+        } catch (e) {
+            return false;
+        }
+    }
+
+    // On a removal for good: turn back on what Wallshift turned off, if the record
+    // says so, then forget the record, so a Wallshift added later starts clean.
+    // Anything odd (no record, a record from the other kind of Cinnamon, a monitor
+    // that has gone, a slideshow already on again) restores nothing, quietly.
+    _restoreSlideshow() {
+        try {
+            let rec = Slideshow.cleanRecord(this._stateManager.getSlideshowRestore(), this._slideshowKind());
+            this._stateManager.setSlideshowRestore(null);
+            if (!rec) return;
+            if (this._backgroundList) this._backgroundList.restoreSlideshow(rec.monitors, rec.mode);
+            else if (this._slideshow) this._slideshow.turnOn();
+        } catch (e) {
+            Utils.warn('Could not turn Cinnamon\'s slideshow back on: ' + e.message);
+        }
     }
 
     // Is Cinnamon's slideshow running on this monitor? (On 6.6: on at all.)
@@ -1333,6 +1400,7 @@ class WallshiftApplet extends Applet.IconApplet {
             this._monitorConfigMonitor = null;
         }
         this._bgSettings = null;         // no signals on it; just let it go
+        if (this._removedForGood()) this._restoreSlideshow();   // before the list and the switch are let go
         if (this._backgroundList) {      // Cinnamon 6.8 wallpaper list: signals, wait timer
             this._backgroundList.destroy();
             this._backgroundList = null;
