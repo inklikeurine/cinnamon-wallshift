@@ -758,7 +758,7 @@ class WallshiftApplet extends Applet.IconApplet {
 
     // The connectors of the monitors Wallshift rotates: enabled, and not paused.
     _managedNames(monitors) {
-        return Slideshow.managedMonitors(this._rotationView(), monitors, !!this._syncMode);
+        return Slideshow.managedMonitors(this._rotationView(), monitors);
     }
 
     // Monitor labels for connector names, as the menu writes them: the display name,
@@ -803,6 +803,7 @@ class WallshiftApplet extends Applet.IconApplet {
     // picture turns the slideshow off again.
     _onMonitorResumed(name) {
         if (this._destroyed || !this._getSlotConfig(name).enabled) return;
+        if (this._stateManager.isMonitorPaused(name)) return;     // paused again meanwhile
         if (this._compositeInProgress) {      // a change is being made: do this one after it
             (this._resumeQueue = this._resumeQueue || new Set()).add(name);
             return;

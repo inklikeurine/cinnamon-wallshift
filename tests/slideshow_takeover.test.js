@@ -178,6 +178,25 @@ T.run('who is rotated is asked each time: a monitor resumed, or paused by hand, 
     bl.destroy();
 });
 
+T.run('each slideshow the user turns on is reported once, however often the list changes after (Q7)', () => {
+    const Bg = fakeBg(['DP-1', 'HDMI-1'], Mode.INDEPENDENT, false);
+    const bl = new BL.BackgroundList(Bg);
+    const l = Bg.lists[0];
+    bl.managedNow = () => ['DP-1', 'HDMI-1'];     // as if the pause did not take them out
+    const on = [];
+    bl.onSlideshowOn = c => on.push(c);
+    l.load();
+    bl.apply(MONS, asgn('/w/a.jpg', '/w/b.jpg'), () => {}, ['DP-1', 'HDMI-1']);
+    l.userTurnsSlideshow('DP-1', true);
+    l.userTurnsSlideshow('HDMI-1', true);
+    l.emit('config-changed');
+    T.eq(on, [['DP-1'], ['HDMI-1']], 'the second monitor is reported alone, and nothing is repeated');
+    l.userTurnsSlideshow('DP-1', false);
+    l.userTurnsSlideshow('DP-1', true);
+    T.eq(on, [['DP-1'], ['HDMI-1'], ['DP-1']], 'turned off and on again: reported again');
+    bl.destroy();
+});
+
 T.run('at start-up, entries that Cinnamon has not announced yet are not taken for a slideshow turned on (Q7)', () => {
     const Bg = fakeBg(['DP-1', 'HDMI-1'], Mode.INDEPENDENT, true);
     const bl = new BL.BackgroundList(Bg);
@@ -237,7 +256,7 @@ T.run('the monitors Wallshift rotates are the enabled ones that are not paused (
     const a = fakeApplet({ paused: ['HDMI-1'] });
     T.eq(a._managedNames(AMONS), ['DP-1'], 'DP-2 is disabled in Wallshift, HDMI-1 is paused');
     const s = fakeApplet({ paused: ['HDMI-1'], sync: true });
-    T.eq(s._managedNames(AMONS), ['DP-1', 'HDMI-1'], 'in Sync mode the per-monitor pause does not apply');
+    T.eq(s._managedNames(AMONS), ['DP-1'], 'in Sync mode too: a paused monitor keeps the slideshow the user turned on');
 });
 
 T.run('a change on Cinnamon 6.8 names the monitors Wallshift rotates to the wallpaper list (Q7)', () => {
@@ -306,6 +325,17 @@ T.run('a monitor resumed while a change is being made is handled when that chang
     T.eq(a.changed, ['HDMI-1'], 'done afterwards');
     a._checkPending();
     T.eq(a.changed, ['HDMI-1'], 'once');
+});
+
+T.run('a monitor paused again before the change it waited for is done is left alone (Q7)', () => {
+    const a = fakeApplet({});
+    a._backgroundList = { hasSlideshow: () => true };
+    a._compositeInProgress = true;
+    a._onMonitorResumed('HDMI-1');
+    a._stateManager.setMonitorPaused('HDMI-1', true);       // paused again meanwhile
+    a._compositeInProgress = false;
+    a._checkPending();
+    T.eq(a.changed, undefined, 'no picture chosen for it');
 });
 
 T.run('the 6.8 wallpaper list is wired to the applet\'s slideshow handling (Q7)', () => {

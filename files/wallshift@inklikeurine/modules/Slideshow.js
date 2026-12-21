@@ -24,13 +24,13 @@ var SCHEMA = 'org.cinnamon.desktop.background.slideshow';
 var KEY    = 'slideshow-enabled';
 
 // The monitors Wallshift rotates: enabled in Wallshift, and not paused (a paused
-// monitor is left as it is, so a slideshow the user switched on there stays on).
-// In Sync mode the per-monitor pause does not apply, as in Rotation.advance.
+// monitor is left as it is, so a slideshow the user switched on there stays on;
+// in Sync mode too, which is how the pause rule leaves a monitor alone).
 //   view.slot(name) → { enabled }, view.isPaused(name), as Rotation.js's view
 // Returns the connector names.
-var managedMonitors = function(view, monitors, sync) {
+var managedMonitors = function(view, monitors) {
     return monitors
-        .filter(m => view.slot(m.name).enabled && (sync || !view.isPaused(m.name)))
+        .filter(m => view.slot(m.name).enabled && !view.isPaused(m.name))
         .map(m => m.name);
 };
 

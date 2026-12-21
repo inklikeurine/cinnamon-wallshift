@@ -59,6 +59,7 @@ var BackgroundList = class BackgroundList {
         this._saved   = new Set();  // monitors whose entry Wallshift has fully saved
         this._unmatched = null;     // the last assignments, while one had no entry yet
         this._managed = null;       // Set of the connectors Wallshift rotates (last apply)
+        this._reported = new Set(); // connectors whose slideshow turned on was reported, until it goes off
         this.managedNow = null;     // function() → connectors Wallshift rotates right now (kept current by the caller)
         this.onSlideshowOff = null; // function(connectors): a change turned Cinnamon's slideshow off there
         this.onSlideshowOn = null;  // function(connectors): the user turned a slideshow back on
@@ -116,6 +117,7 @@ var BackgroundList = class BackgroundList {
         this._pending = null;      // its callbacks are never called; the applet is gone
         this._unmatched = null;
         this._managed = null;
+        this._reported.clear();
         this.managedNow = null;
         this.onSlideshowOff = null;
         this.onSlideshowOn = null;
@@ -213,10 +215,13 @@ var BackgroundList = class BackgroundList {
         let on = [];
         for (let i = 0; i < this._list.get_n_items(); i++) {
             let item = this._list.get_item(i);
-            if (managed.has(item.connector) && item.slideshow) on.push(item.connector);
+            if (!item.slideshow) { this._reported.delete(item.connector); continue; }
+            // Each slideshow turned on is reported once, however often the list changes after.
+            if (managed.has(item.connector) && !this._reported.has(item.connector)) on.push(item.connector);
         }
         if (!on.length) return;
-        if (this._managed) for (let c of on) this._managed.delete(c);   // told once
+        for (let c of on) this._reported.add(c);
+        if (this._managed) for (let c of on) this._managed.delete(c);
         this.onSlideshowOn(on);
     }
 
