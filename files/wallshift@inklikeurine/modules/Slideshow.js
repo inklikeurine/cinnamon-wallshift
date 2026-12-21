@@ -40,19 +40,16 @@ var managedMonitors = function(view, monitors, sync) {
 
 var turnedOffText = function(names, everyMonitor) {
     if (everyMonitor)
-        return _('Cinnamon\u2019s slideshow was turned off, because Wallshift now changes the wallpaper. To use the slideshow instead, turn it on in System Settings \u2192 Backgrounds: Wallshift then pauses.');
-    return Utils.ngettext(
-        'Cinnamon\u2019s slideshow was turned off on %s, because Wallshift now changes its wallpaper. To use the slideshow there instead, turn it on in System Settings \u2192 Backgrounds: Wallshift then pauses that monitor.',
-        'Cinnamon\u2019s slideshow was turned off on %s, because Wallshift now changes their wallpaper. To use the slideshow there instead, turn it on in System Settings \u2192 Backgrounds: Wallshift then pauses those monitors.',
-        names.length).replace('%s', names.join(', '));
+        return _('Wallshift turned off Cinnamon\u2019s slideshow.');
+    return _('Wallshift turned off Cinnamon\u2019s slideshow on %s.').replace('%s', names.join(', '));
 };
 
 var pausedText = function(names, everyMonitor) {
     if (everyMonitor)
-        return _('Cinnamon\u2019s slideshow was turned on, so Wallshift paused rotation. Resume a monitor in the Wallshift menu to turn the slideshow off again.');
+        return _('Cinnamon\u2019s slideshow is on, so Wallshift paused rotation. Resume a monitor in the Wallshift menu.');
     return Utils.ngettext(
-        'Cinnamon\u2019s slideshow was turned on for %s, so Wallshift paused that monitor. Resume it in the Wallshift menu to turn the slideshow off again.',
-        'Cinnamon\u2019s slideshow was turned on for %s, so Wallshift paused those monitors. Resume them in the Wallshift menu to turn the slideshow off again.',
+        'Cinnamon\u2019s slideshow is on for %s, so Wallshift paused that monitor. Resume it in the Wallshift menu.',
+        'Cinnamon\u2019s slideshow is on for %s, so Wallshift paused those monitors. Resume them in the Wallshift menu.',
         names.length).replace('%s', names.join(', '));
 };
 

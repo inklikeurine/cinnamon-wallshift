@@ -70,7 +70,7 @@ T.run('on Cinnamon 6.6 the slideshow goes off just before Wallshift\'s picture, 
     a._compose(MONS, {}, false, null);
     T.eq(a.wrote, [false], 'the switch was already off when the picture was written');
     T.eq(notified.length, 1, 'one notice');
-    T.ok(/slideshow/i.test(notified[0][1]) && /turned off/.test(notified[0][1]), notified[0][1]);
+    T.eq(notified[0][1], 'Wallshift turned off Cinnamon\u2019s slideshow.');
     a._compose(MONS, {}, false, null);
     T.eq(notified.length, 1, 'the next change says nothing more');
     a._slideshow.destroy();
@@ -98,7 +98,7 @@ T.run('on Cinnamon 6.6 turning the slideshow on pauses every monitor Wallshift r
     T.ok(a._stateManager.isMonitorPaused('HDMI-1'), 'HDMI-1 stays paused');
     T.ok(!a._stateManager.isMonitorPaused('DP-2'), 'DP-2 is disabled: not Wallshift\'s to pause');
     T.eq(notified.length, 1, 'one notice');
-    T.ok(/slideshow was turned on/i.test(notified[0][1]) && /paused/.test(notified[0][1]), notified[0][1]);
+    T.ok(/slideshow is on/.test(notified[0][1]) && /paused rotation/.test(notified[0][1]), notified[0][1]);
     a._slideshow.destroy();
     settings().set_boolean(KEY, false);
 });

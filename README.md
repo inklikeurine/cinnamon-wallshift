@@ -113,10 +113,11 @@ with an EXIF orientation tag (JPEG) are shown upright, in wallpapers and thumbna
   it is one switch for every monitor (`slideshow-enabled` in
   `org.cinnamon.desktop.background.slideshow`), so it goes off for all of them.
   Monitors disabled in Wallshift, and the slideshow's other settings (delay,
-  order), are left alone. If you turn the slideshow back on, Wallshift does not
-  fight it: it pauses those monitors (every monitor on 6.6) and says so, and
-  leaves the slideshow running there. Resume a monitor from the Wallshift menu
-  to turn its slideshow off again and carry on rotating.
+  order) are left alone. To use the slideshow instead, turn it back on in *System
+  Settings → Backgrounds*: Wallshift does not fight it, but pauses those monitors
+  (every monitor on 6.6), says so, and leaves the slideshow running there. To go
+  back to Wallshift, resume the monitor in the Wallshift menu (*Pause Rotation*
+  off): its slideshow is turned off again and rotation carries on.
 - Network requests: none.
 - X11 only: the spanned-composite approach and the `org.cinnamon.desktop.background`
   path do not apply to Wayland.
