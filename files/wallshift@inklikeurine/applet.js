@@ -758,7 +758,8 @@ class WallshiftApplet extends Applet.IconApplet {
 
     // The connectors of the monitors Wallshift rotates: enabled, and not paused.
     _managedNames(monitors) {
-        return Slideshow.managedMonitors(this._rotationView(), monitors);
+        let view = Object.assign({}, this._rotationView(), { slideshowOn: n => this._slideshowOn(n) });
+        return Slideshow.managedMonitors(view, monitors, !!this._syncMode);
     }
 
     // Monitor labels for connector names, as the menu writes them: the display name,
@@ -798,6 +799,12 @@ class WallshiftApplet extends Applet.IconApplet {
         this._notify(_('Wallshift'), Slideshow.pausedText([], true));
     }
 
+    // Is Cinnamon's slideshow running on this monitor? (On 6.6: on at all.)
+    _slideshowOn(name) {
+        if (this._backgroundList) return !!this._backgroundList.hasSlideshow(name);
+        return !!(this._slideshow && this._slideshow.isOn());
+    }
+
     // A monitor was resumed in Wallshift. If Cinnamon's slideshow is on there
     // (it paused the monitor, or the user paused it themselves), changing the
     // picture turns the slideshow off again.
@@ -808,9 +815,7 @@ class WallshiftApplet extends Applet.IconApplet {
             (this._resumeQueue = this._resumeQueue || new Set()).add(name);
             return;
         }
-        let on = this._backgroundList ? this._backgroundList.hasSlideshow(name)
-                                      : !!(this._slideshow && this._slideshow.isOn());
-        if (on) this._changeMonitorWallpaper(name);
+        if (this._slideshowOn(name)) this._changeMonitorWallpaper(name);
     }
 
     // The new wallpaper is showing: remember it, tell the carousel, notify.

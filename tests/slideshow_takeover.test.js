@@ -236,6 +236,7 @@ const AMONS = [
 function fakeApplet(opts) {
     const a = Object.create(WallshiftApplet.prototype);
     const paused = new Set(opts.paused || []);
+    if (opts.slideshowOn) a._backgroundList = { hasSlideshow: n => opts.slideshowOn.includes(n) };
     a._destroyed = false;
     a._syncMode = !!opts.sync;
     a._monitorConfig = { monitors: { 'DP-2': { enabled: false } } };
@@ -255,8 +256,10 @@ function fakeApplet(opts) {
 T.run('the monitors Wallshift rotates are the enabled ones that are not paused (Q7)', () => {
     const a = fakeApplet({ paused: ['HDMI-1'] });
     T.eq(a._managedNames(AMONS), ['DP-1'], 'DP-2 is disabled in Wallshift, HDMI-1 is paused');
-    const s = fakeApplet({ paused: ['HDMI-1'], sync: true });
-    T.eq(s._managedNames(AMONS), ['DP-1'], 'in Sync mode too: a paused monitor keeps the slideshow the user turned on');
+    const s = fakeApplet({ paused: ['HDMI-1'], sync: true, slideshowOn: [] });
+    T.eq(s._managedNames(AMONS), ['DP-1', 'HDMI-1'], 'in Sync mode a monitor paused by hand still rotates, as before');
+    const w = fakeApplet({ paused: ['HDMI-1'], sync: true, slideshowOn: ['HDMI-1'] });
+    T.eq(w._managedNames(AMONS), ['DP-1'], 'in Sync mode, a paused monitor with a slideshow on is left alone');
 });
 
 T.run('a change on Cinnamon 6.8 names the monitors Wallshift rotates to the wallpaper list (Q7)', () => {
@@ -336,6 +339,27 @@ T.run('a monitor paused again before the change it waited for is done is left al
     a._compositeInProgress = false;
     a._checkPending();
     T.eq(a.changed, undefined, 'no picture chosen for it');
+});
+
+T.run('in Sync mode a monitor paused by hand keeps rotating, and one whose slideshow is on is left alone (Q7)', () => {
+    const Bg = fakeBg(['DP-1', 'HDMI-1'], Mode.INDEPENDENT, false);
+    const bl = new BL.BackgroundList(Bg);
+    const l = Bg.lists[0];
+    const a = fakeApplet({ sync: true, paused: ['DP-1'] });      // DP-1 paused by hand earlier
+    a._backgroundList = bl;
+    bl.managedNow = () => a._managedNames(AMONS);
+    bl.onSlideshowOn = names => a._onSlideshowOn(names);
+    l.load();
+    bl.apply(MONS, asgn('/w/a.jpg', '/w/a.jpg'), () => {}, bl.managedNow());
+    l.userTurnsSlideshow('HDMI-1', true);                        // the user, in System Settings
+    T.ok(a._stateManager.isMonitorPaused('HDMI-1'), 'paused because of its slideshow');
+    notified.length = 0;
+    bl.apply(MONS, asgn('/w/b.jpg', '/w/b.jpg'), () => {}, bl.managedNow());
+    T.eq(l.items.map(i => [i.slideshow, i.picture_uri]),
+        [[false, 'file:///w/b.jpg'], [true, 'file:///w/a.jpg']],
+        'the hand-paused DP-1 took the new picture; HDMI-1 keeps its slideshow and its picture');
+    T.eq(notified.length, 0, 'nothing said again');
+    bl.destroy();
 });
 
 T.run('the 6.8 wallpaper list is wired to the applet\'s slideshow handling (Q7)', () => {
