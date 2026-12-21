@@ -165,6 +165,7 @@ var BackgroundList = class BackgroundList {
                 item.slideshow = false;
                 fullSave = true;
                 slideshowOff.push(item.connector);
+                this._reported.delete(item.connector);   // if it is turned on again, that is news again
             }
             let asgn = p.assignments[item.connector];
             if (!asgn || !asgn.path) continue;

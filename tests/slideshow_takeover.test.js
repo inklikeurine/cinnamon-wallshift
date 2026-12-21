@@ -197,6 +197,26 @@ T.run('each slideshow the user turns on is reported once, however often the list
     bl.destroy();
 });
 
+T.run('a slideshow Wallshift turned off and the user turns on again is reported again (Q7)', () => {
+    const Bg = fakeBg(['DP-1', 'HDMI-1'], Mode.INDEPENDENT, false);
+    const bl = new BL.BackgroundList(Bg);
+    const l = Bg.lists[0];
+    const paused = new Set();
+    bl.managedNow = () => ['DP-1', 'HDMI-1'].filter(c => !paused.has(c));
+    const on = [];
+    bl.onSlideshowOn = c => { on.push(c); c.forEach(x => paused.add(x)); };   // the applet pauses them
+    l.load();
+    bl.apply(MONS, asgn('/w/a.jpg', '/w/b.jpg'), () => {}, bl.managedNow());
+    l.userTurnsSlideshow('HDMI-1', true);
+    T.eq(on, [['HDMI-1']]);
+    paused.delete('HDMI-1');                                  // resumed from the menu...
+    bl.apply(MONS, asgn('/w/a.jpg', '/w/c.jpg'), () => {}, bl.managedNow());    // ...which sets a picture
+    T.eq(l.items[1].slideshow, false, 'Wallshift turned the slideshow off again');
+    l.userTurnsSlideshow('HDMI-1', true);
+    T.eq(on, [['HDMI-1'], ['HDMI-1']], 'the user turning it on once more is reported again, not ignored');
+    bl.destroy();
+});
+
 T.run('at start-up, entries that Cinnamon has not announced yet are not taken for a slideshow turned on (Q7)', () => {
     const Bg = fakeBg(['DP-1', 'HDMI-1'], Mode.INDEPENDENT, true);
     const bl = new BL.BackgroundList(Bg);
