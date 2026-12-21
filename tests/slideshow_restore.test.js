@@ -269,8 +269,9 @@ const AMONS = [
 ];
 
 // What Cinnamon's list of applets on the panels says (global.settings enabled-applets).
-function panels(entries) {
-    globalThis.global.settings = { get_strv: key => { if (key !== 'enabled-applets') throw new Error(key); return entries; } };
+function panels(entries, panelsEnabled) {
+    const lists = { 'enabled-applets': entries, 'panels-enabled': panelsEnabled || ['1:0:bottom'] };
+    globalThis.global.settings = { get_strv: key => { if (!(key in lists)) throw new Error(key); return lists[key]; } };
 }
 const ON_PANEL = ['panel1:left:0:menu@cinnamon.org:0', 'panel1:right:2:' + UUID + ':7'];
 const OFF_PANEL = ['panel1:left:0:menu@cinnamon.org:0', 'panel1:right:2:other@example:7'];
@@ -554,6 +555,63 @@ T.run('the 6.6 switch can be put back on once, and not when it is on already (Q8
     sl.destroy();
     T.eq(sl.turnOn(), false, 'after destroy()');
     settings().set_boolean(KEY, false);
+});
+
+T.run('deleting the panel Wallshift is on is a removal: the panel is gone from panels-enabled, the entry stays (Q8)', () => {
+    const a = applet68();
+    takeOver(a);
+    a.list.writes.length = 0;
+    panels(ON_PANEL, ['2:0:top']);                      // panel 1 was deleted; Cinnamon leaves Wallshift's entry
+    a.on_applet_removed_from_panel(false);
+    T.eq(a.list.writes, ['save', 'mode ' + Mode.MIRROR], 'the slideshow is put back, with the mode');
+    const after = new StateManager(a._stateDir);
+    after.load();
+    T.eq(after.getSlideshowRestore(), null, 'and the record is forgotten');
+});
+
+T.run('a panel still in panels-enabled is not deleted: a moved panel or one whose monitor is unplugged restores nothing (Q8)', () => {
+    for (const [what, list] of [['unplugged monitor', ['1:3:bottom']], ['moved', ['1:0:top']], ['other panels too', ['2:0:top', '1:1:left']]]) {
+        const a = applet68();
+        takeOver(a);
+        a.list.writes.length = 0;
+        panels(ON_PANEL, list);
+        a.on_applet_removed_from_panel(false);
+        T.eq(a.list.writes, [], what + ': nothing written');
+        const after = new StateManager(a._stateDir);
+        after.load();
+        T.ok(after.getSlideshowRestore() !== null, what + ': the record is kept');
+    }
+});
+
+T.run('if panels-enabled or the entry cannot be read, it is not a removal (Q8)', () => {
+    for (const [what, entries, mk] of [['panels-enabled unreadable', ON_PANEL, 'panels'], ['entry not understood', ['x:right:2:' + UUID + ':7'], 'ok']]) {
+        const a = applet68();
+        takeOver(a);
+        a.list.writes.length = 0;
+        panels(entries, ['2:0:top']);
+        if (mk === 'panels') globalThis.global.settings.get_strv = k => { if (k === 'panels-enabled') throw new Error('no'); return entries; };
+        a.on_applet_removed_from_panel(false);
+        T.eq(a.list.writes, [], what);
+    }
+});
+
+T.run('a restore that fails was tried, and the applet is torn down all the same (Q8)', () => {
+    const a = applet68();
+    takeOver(a);
+    const l = a.list;
+    let tried = 0;
+    const save = l.save.bind(l);
+    l.save = () => { tried++; return save(); };
+    l.failSave = true;
+    l.writes.length = 0;
+    panels(OFF_PANEL);
+    a.on_applet_removed_from_panel(false);
+    T.eq(tried, 1, 'the restore went as far as saving, and the save threw');
+    T.ok(!l.writes.some(w => w.startsWith('mode')), 'the mode was not written after it');
+    T.eq([a._backgroundList, l.handlers.size, a._destroyed], [null, 0, true], 'the list is let go and the applet is torn down');
+    const after = new StateManager(a._stateDir);
+    after.load();
+    T.eq(after.getSlideshowRestore(), null, 'the record is forgotten, not retried for ever');
 });
 
 T.run('the notices that Wallshift turned the slideshow off say that removing Wallshift turns it back on (Q8)', () => {

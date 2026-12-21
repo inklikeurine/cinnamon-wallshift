@@ -838,13 +838,24 @@ class WallshiftApplet extends Applet.IconApplet {
 
     // Is this a removal for good? Cinnamon calls on_applet_removed_from_panel() for a
     // reload or an update as well, and its deleteConfig is always false for an applet
-    // that allows one instance. What differs is the list of applets on the panels:
-    // after a removal Wallshift is no longer in it; a reload leaves it there. Unsure
-    // (the list can't be read): not a removal.
+    // that allows one instance. What differs is the panels' lists, in two cases:
+    //  - Wallshift was taken off its panel: it is no longer in `enabled-applets`.
+    //  - The panel it sat on was deleted: Cinnamon only removes the panel from
+    //    `panels-enabled` and unloads its applets, leaving the entry in
+    //    `enabled-applets`. Wallshift's entry then names a panel that is gone.
+    // A reload leaves both as they were. A panel whose monitor was unplugged keeps its
+    // place in `panels-enabled` (Cinnamon destroys it and builds it again when the
+    // monitor returns), and a panel that moves keeps its id, so neither counts.
+    // Unsure (a list can't be read, or an entry is not understood): not a removal.
     _removedForGood() {
         try {
             let uuid = this._uuid || this._metadata.uuid;
-            return !global.settings.get_strv('enabled-applets').some(e => e.split(':')[3] === uuid);
+            let entries = global.settings.get_strv('enabled-applets').filter(e => e.split(':')[3] === uuid);
+            if (!entries.length) return true;
+            let ids = entries.map(e => e.split(':')[0].replace(/^panel/, ''));
+            if (!ids.every(id => /^[0-9]+$/.test(id))) return false;
+            let panels = global.settings.get_strv('panels-enabled').map(p => p.split(':')[0]);
+            return ids.every(id => !panels.includes(id));
         } catch (e) {
             return false;
         }
