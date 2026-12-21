@@ -19,6 +19,9 @@
 // caller decides what to do; read from the switch, never from config-changed
 // alone, since Wallshift's own saves send that signal too. A monitor that is not
 // managed and has its slideshow on is left alone: nothing is written to it.
+// Who is managed changes whenever a monitor is paused or resumed, so when the
+// caller sets managedNow() it is asked each time (at the save, and when looking
+// for a slideshow turned on); otherwise the list given to the last apply() is used.
 
 const GLib = imports.gi.GLib;
 const Gio  = imports.gi.Gio;
@@ -56,6 +59,7 @@ var BackgroundList = class BackgroundList {
         this._saved   = new Set();  // monitors whose entry Wallshift has fully saved
         this._unmatched = null;     // the last assignments, while one had no entry yet
         this._managed = null;       // Set of the connectors Wallshift rotates (last apply)
+        this.managedNow = null;     // function() → connectors Wallshift rotates right now (kept current by the caller)
         this.onSlideshowOff = null; // function(connectors): a change turned Cinnamon's slideshow off there
         this.onSlideshowOn = null;  // function(connectors): the user turned a slideshow back on
         this._signalIds = [
@@ -112,6 +116,7 @@ var BackgroundList = class BackgroundList {
         this._pending = null;      // its callbacks are never called; the applet is gone
         this._unmatched = null;
         this._managed = null;
+        this.managedNow = null;
         this.onSlideshowOff = null;
         this.onSlideshowOn = null;
     }
@@ -149,9 +154,10 @@ var BackgroundList = class BackgroundList {
         }
 
         let fullSave = p.switched, changed = false, matched = 0, slideshowOff = [];
+        let managed = this._currentManaged(p.managed);
         for (let i = 0; i < this._list.get_n_items(); i++) {
             let item = this._list.get_item(i);
-            let mine = !!p.managed && p.managed.has(item.connector);
+            let mine = !!managed && managed.has(item.connector);
             // Cinnamon's slideshow goes off here, in the same save() as the picture.
             if (mine && item.slideshow) {
                 item.slideshow = false;
@@ -161,7 +167,7 @@ var BackgroundList = class BackgroundList {
             let asgn = p.assignments[item.connector];
             if (!asgn || !asgn.path) continue;
             matched++;
-            if (p.managed && item.slideshow && !mine) continue;   // that slideshow is not ours to override
+            if (managed && item.slideshow && !mine) continue;   // that slideshow is not ours to override
             let uri  = Gio.File.new_for_path(asgn.path).get_uri();
             let opts = PICTURE_OPTIONS[asgn.scaling] || 'zoom';
             if (item.picture_uri !== uri) { item.picture_uri = uri; changed = true; }
@@ -201,15 +207,26 @@ var BackgroundList = class BackgroundList {
     // on every config-changed, but only when no change of ours is waiting (the
     // mode switch copies a slideshow to every entry before we have turned it off).
     _checkSlideshow() {
-        if (this._pending || !this._managed || !this.onSlideshowOn || !this._list) return;
+        if (this._pending || !this.onSlideshowOn || !this._list) return;
+        let managed = this._currentManaged(this._managed);
+        if (!managed) return;
         let on = [];
         for (let i = 0; i < this._list.get_n_items(); i++) {
             let item = this._list.get_item(i);
-            if (this._managed.has(item.connector) && item.slideshow) on.push(item.connector);
+            if (managed.has(item.connector) && item.slideshow) on.push(item.connector);
         }
         if (!on.length) return;
-        for (let c of on) this._managed.delete(c);   // told once; the next apply() says who is managed
+        if (this._managed) for (let c of on) this._managed.delete(c);   // told once
         this.onSlideshowOn(on);
+    }
+
+    // The monitors Wallshift rotates now: asked of the caller when it has said how
+    // (it knows which are paused), else the list from the last apply().
+    _currentManaged(fallback) {
+        if (this.managedNow) {
+            try { return new Set(this.managedNow()); } catch (e) { /* use the list we have */ }
+        }
+        return fallback ? new Set(fallback) : null;
     }
 
     _finish(p, err) {

@@ -29,7 +29,10 @@ T.run('the 6.6 switch: turned off once, and the user turning it on is heard (Q7)
     T.eq(heard, 1, 'the user turning it on');
     s.set_boolean(KEY, false);
     T.eq(heard, 1, 'turning it off again is not heard');
+    const gs = sl._settings, id = sl._signalId;
+    T.ok(imports.gi.GObject.signal_handler_is_connected(gs, id), 'listening while running');
     sl.destroy();
+    T.ok(!imports.gi.GObject.signal_handler_is_connected(gs, id), 'the signal is disconnected by destroy()');
     s.set_boolean(KEY, true);
     T.eq(heard, 1, 'nothing after destroy()');
     s.set_boolean(KEY, false);
@@ -102,6 +105,25 @@ T.run('on Cinnamon 6.6 a slideshow the user turned on is not ended by Wallshift 
     a._stateManager.setMonitorPaused('HDMI-1', false);    // one monitor resumed
     a._compose(MONS, {}, false, null);
     T.eq([composed, settings().get_boolean(KEY)], [1, false], 'a monitor Wallshift rotates again: the slideshow goes off and the picture is written');
+    a._slideshow.destroy();
+    settings().set_boolean(KEY, false);
+});
+
+T.run('on Cinnamon 6.6 a slideshow turned on while the composite is being built is not ended by it (Q7)', () => {
+    settings().set_boolean(KEY, false);
+    const a = fakeApplet();
+    a._slideshow = new Slideshow.LegacySlideshow(() => a._onLegacySlideshowOn());
+    let finish = null;
+    a._compositor = { compose: (m, as, cb) => { finish = () => cb(null, '/c/x.jpg', 'spanned'); } };
+    a._compose(MONS, {}, true, {});
+    T.ok(finish, 'the composite is being built');
+    settings().set_boolean(KEY, true);        // the user, meanwhile: every monitor is paused
+    T.ok(a._stateManager.isMonitorPaused('DP-1') && a._stateManager.isMonitorPaused('HDMI-1'), 'paused');
+    notified.length = 0;
+    finish();
+    T.eq(a.wrote, undefined, 'its picture is not written');
+    T.eq(settings().get_boolean(KEY), true, 'the slideshow carries on');
+    T.eq(a._compositeInProgress, false, 'and the applet is ready for the next change');
     a._slideshow.destroy();
     settings().set_boolean(KEY, false);
 });

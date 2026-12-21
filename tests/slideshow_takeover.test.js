@@ -158,6 +158,42 @@ T.run('after the user turned a slideshow on, Wallshift leaves that monitor alone
     bl.destroy();
 });
 
+T.run('who is rotated is asked each time: a monitor resumed, or paused by hand, since the last change (Q7)', () => {
+    const Bg = fakeBg(['DP-1', 'HDMI-1'], Mode.INDEPENDENT, false);
+    const bl = new BL.BackgroundList(Bg);
+    const l = Bg.lists[0];
+    const paused = new Set(['HDMI-1']);
+    bl.managedNow = () => ['DP-1', 'HDMI-1'].filter(c => !paused.has(c));
+    const on = [];
+    bl.onSlideshowOn = c => on.push(c);
+    l.load();
+    bl.apply(MONS, asgn('/w/a.jpg', '/w/b.jpg'), () => {}, bl.managedNow());   // HDMI-1 paused
+    paused.delete('HDMI-1');                                // resumed from the menu; no change of ours follows
+    l.userTurnsSlideshow('HDMI-1', true);
+    T.eq(on, [['HDMI-1']], 'a slideshow turned on after a resume is noticed, not fought');
+    paused.add('HDMI-1');                                   // what the applet does about it
+    paused.add('DP-1');                                     // paused by hand
+    l.userTurnsSlideshow('DP-1', true);
+    T.eq(on, [['HDMI-1']], 'a monitor paused by hand is not reported (it is already paused)');
+    bl.destroy();
+});
+
+T.run('at start-up, entries that Cinnamon has not announced yet are not taken for a slideshow turned on (Q7)', () => {
+    const Bg = fakeBg(['DP-1', 'HDMI-1'], Mode.INDEPENDENT, true);
+    const bl = new BL.BackgroundList(Bg);
+    const l = Bg.lists[0];
+    const on = [], off = [];
+    bl.onSlideshowOn = c => on.push(c);
+    bl.onSlideshowOff = c => off.push(c);
+    bl.apply(MONS, asgn('/w/a.jpg', '/w/b.jpg'), () => {}, ['DP-1', 'HDMI-1']);
+    l.rebuild();                    // entries exist, the monitor list is still empty: config-changed arrives first
+    T.eq(on, [], 'nothing is reported while the change waits');
+    l.loaded = true;
+    l.emit('monitors-changed');
+    T.eq([on, off], [[], [['DP-1', 'HDMI-1']]], 'it is a takeover: the slideshow is turned off');
+    bl.destroy();
+});
+
 T.run('destroy() stops the slideshow reports (Q7)', () => {
     const Bg = fakeBg(['DP-1'], Mode.INDEPENDENT, false);
     const bl = new BL.BackgroundList(Bg);
@@ -259,11 +295,25 @@ T.run('resuming a monitor whose slideshow is on changes its picture, which turns
     T.ok(a._stateManager.isMonitorPaused('HDMI-1'));
 });
 
+T.run('a monitor resumed while a change is being made is handled when that change is done (Q7)', () => {
+    const a = fakeApplet({});
+    a._backgroundList = { hasSlideshow: () => true };
+    a._compositeInProgress = true;
+    a._onMonitorResumed('HDMI-1');
+    T.eq(a.changed, undefined, 'not dropped, not started in the middle of the other');
+    a._compositeInProgress = false;
+    a._checkPending();
+    T.eq(a.changed, ['HDMI-1'], 'done afterwards');
+    a._checkPending();
+    T.eq(a.changed, ['HDMI-1'], 'once');
+});
+
 T.run('the 6.8 wallpaper list is wired to the applet\'s slideshow handling (Q7)', () => {
     const { src } = L.load(T, appletDir);
     const ctor = src.slice(src.indexOf('constructor('), src.indexOf('_bindSettings() {'));
     T.ok(/_backgroundList\.onSlideshowOff\s*=/.test(ctor) && /_backgroundList\.onSlideshowOn\s*=/.test(ctor),
         'the constructor sets both handlers');
+    T.ok(/_backgroundList\.managedNow\s*=/.test(ctor), 'and tells the list who is rotated, whenever it asks');
 });
 
 T.exit();

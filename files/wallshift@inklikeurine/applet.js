@@ -143,6 +143,8 @@ class WallshiftApplet extends Applet.IconApplet {
         // list; 6.6 has one switch for all of them.
         this._slideshow = null;
         if (this._backgroundList) {
+            this._backgroundList.managedNow     = () => this._monitorManager
+                ? this._managedNames(this._monitorManager.getMonitors()) : [];
             this._backgroundList.onSlideshowOff = names => this._onSlideshowOff(names);
             this._backgroundList.onSlideshowOn  = names => this._onSlideshowOn(names);
         } else {
@@ -736,6 +738,9 @@ class WallshiftApplet extends Applet.IconApplet {
 
             if (err) {
                 Utils.error('Compositor failed: ' + err.message);
+            } else if (this._slideshow && this._slideshow.isOn() && this._managedNames(monitors).length === 0) {
+                // The slideshow was turned on, and every monitor paused, while the composite
+                // was being built: writing it would end that slideshow.
             } else {
                 // The one slideshow switch goes off just before the new picture.
                 let tookOver = this._slideshow && this._managedNames(monitors).length > 0 &&
@@ -798,6 +803,10 @@ class WallshiftApplet extends Applet.IconApplet {
     // picture turns the slideshow off again.
     _onMonitorResumed(name) {
         if (this._destroyed || !this._getSlotConfig(name).enabled) return;
+        if (this._compositeInProgress) {      // a change is being made: do this one after it
+            (this._resumeQueue = this._resumeQueue || new Set()).add(name);
+            return;
+        }
         let on = this._backgroundList ? this._backgroundList.hasSlideshow(name)
                                       : !!(this._slideshow && this._slideshow.isOn());
         if (on) this._changeMonitorWallpaper(name);
@@ -837,6 +846,11 @@ class WallshiftApplet extends Applet.IconApplet {
         if (this._pendingChange) {
             this._pendingChange = false;
             this._changeWallpaper();
+        }
+        if (this._resumeQueue && this._resumeQueue.size) {
+            let names = [...this._resumeQueue];
+            this._resumeQueue.clear();
+            for (let n of names) this._onMonitorResumed(n);
         }
     }
 
