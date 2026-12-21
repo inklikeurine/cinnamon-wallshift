@@ -711,6 +711,12 @@ class WallshiftApplet extends Applet.IconApplet {
     // Cinnamon 6.8+: each monitor's own image (BackgroundList.js).
     // Cinnamon 6.6:  one composite across every monitor (Compositor.js).
     _compose(monitors, assignments, isNewChange, monitorImages) {
+        // Cinnamon 6.6 turns its slideshow off whenever the wallpaper key is written
+        // by anyone else. With the slideshow on and nothing of Wallshift's to rotate
+        // (every monitor paused or disabled, which is how it keeps out of the way of a
+        // slideshow the user turned on), a write would silently end that slideshow.
+        if (this._slideshow && this._slideshow.isOn() && this._managedNames(monitors).length === 0) return;
+
         this._compositeInProgress = true;
 
         if (this._backgroundList) {

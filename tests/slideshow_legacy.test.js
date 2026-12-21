@@ -88,6 +88,24 @@ T.run('on Cinnamon 6.6 a slideshow the user turned on is left on while every mon
     settings().set_boolean(KEY, false);
 });
 
+T.run('on Cinnamon 6.6 a slideshow the user turned on is not ended by Wallshift writing the wallpaper (Q7)', () => {
+    // Cinnamon 6.6 turns the slideshow off when anyone else writes picture-uri, so
+    // with every monitor paused (or disabled) Wallshift writes nothing at all.
+    settings().set_boolean(KEY, true);
+    const a = fakeApplet(['DP-1', 'HDMI-1']);
+    a._slideshow = new Slideshow.LegacySlideshow(() => {});
+    let composed = 0;
+    a._compositor = { compose: (m, as, cb) => { composed++; cb(null, '/c/x.jpg', 'spanned'); } };
+    a._compose(MONS, {}, false, null);
+    T.eq([composed, a.wrote || null], [0, null], 'no composite built, no wallpaper written');
+    T.eq(a._compositeInProgress, false, 'and the applet stays ready');
+    a._stateManager.setMonitorPaused('HDMI-1', false);    // one monitor resumed
+    a._compose(MONS, {}, false, null);
+    T.eq([composed, settings().get_boolean(KEY)], [1, false], 'a monitor Wallshift rotates again: the slideshow goes off and the picture is written');
+    a._slideshow.destroy();
+    settings().set_boolean(KEY, false);
+});
+
 T.run('on Cinnamon 6.6 turning the slideshow on pauses every monitor Wallshift rotates (Q7)', () => {
     settings().set_boolean(KEY, false);
     const a = fakeApplet(['HDMI-1']);

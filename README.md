@@ -118,6 +118,9 @@ with an EXIF orientation tag (JPEG) are shown upright, in wallpapers and thumbna
   (every monitor on 6.6), says so, and leaves the slideshow running there. To go
   back to Wallshift, resume the monitor in the Wallshift menu (*Pause Rotation*
   off): its slideshow is turned off again and rotation carries on.
+  On Cinnamon 6.6, while the slideshow is on and every monitor is paused,
+  Wallshift writes no wallpaper at all (Cinnamon 6.6 ends its slideshow whenever
+  another program changes the wallpaper).
 - Network requests: none.
 - X11 only: the spanned-composite approach and the `org.cinnamon.desktop.background`
   path do not apply to Wayland.
