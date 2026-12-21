@@ -66,8 +66,10 @@ var ACTIONS = {
     'monitor-pause': {
         label: () => _('Pause Rotation'), icon: 'media-playback-pause-symbolic', perMonitor: true,
         run: (a, m, value) => {
-            a._stateManager.setMonitorPaused(m, value === undefined ? !a._stateManager.isMonitorPaused(m) : !!value);
+            let pause = value === undefined ? !a._stateManager.isMonitorPaused(m) : !!value;
+            a._stateManager.setMonitorPaused(m, pause);
             a._updateTooltip();
+            if (!pause) a._onMonitorResumed(m);   // a Cinnamon slideshow there goes off again
         },
     },
     'favorite': {

@@ -28,6 +28,7 @@ const ImagePoolModule = require('./modules/ImagePool');
 const ImagePool       = ImagePoolModule.ImagePool;
 const Compositor      = require('./modules/Compositor').Compositor;
 const BackgroundListModule = require('./modules/BackgroundList');
+const Slideshow       = require('./modules/Slideshow');
 const FolderWatcher   = require('./modules/FolderWatcher').FolderWatcher;
 const CarouselManager = require('./modules/CarouselManager').CarouselManager;
 const ThumbnailCacheModule = require('./modules/ThumbnailCache');
@@ -137,6 +138,18 @@ class WallshiftApplet extends Applet.IconApplet {
         // Cinnamon's wallpaper library. Cinnamon 6.6 has none: the composite.
         let bgLibrary = BackgroundListModule.findLibrary();
         this._backgroundList = bgLibrary ? new BackgroundListModule.BackgroundList(bgLibrary) : null;
+        // Cinnamon's own slideshow is turned off on the monitors Wallshift rotates
+        // (Slideshow.js, Q7). 6.8 has one switch per monitor, kept in the wallpaper
+        // list; 6.6 has one switch for all of them.
+        this._slideshow = null;
+        if (this._backgroundList) {
+            this._backgroundList.managedNow     = () => this._monitorManager
+                ? this._managedNames(this._monitorManager.getMonitors()) : [];
+            this._backgroundList.onSlideshowOff = names => this._onSlideshowOff(names);
+            this._backgroundList.onSlideshowOn  = names => this._onSlideshowOn(names);
+        } else {
+            this._slideshow = new Slideshow.LegacySlideshow(() => this._onLegacySlideshowOn());
+        }
 
         // ── Carousel ───────────────────────────────────────────────────────────
         if (ThumbnailCacheModule.moveOldCache(this._stateDir + '/thumbnails',
@@ -700,6 +713,12 @@ class WallshiftApplet extends Applet.IconApplet {
     // Cinnamon 6.8+: each monitor's own image (BackgroundList.js).
     // Cinnamon 6.6:  one composite across every monitor (Compositor.js).
     _compose(monitors, assignments, isNewChange, monitorImages) {
+        // Cinnamon 6.6 turns its slideshow off whenever the wallpaper key is written
+        // by anyone else. With the slideshow on and nothing of Wallshift's to rotate
+        // (every monitor paused or disabled, which is how it keeps out of the way of a
+        // slideshow the user turned on), a write would silently end that slideshow.
+        if (this._slideshow && this._slideshow.isOn() && this._managedNames(monitors).length === 0) return;
+
         this._compositeInProgress = true;
 
         if (this._backgroundList) {
@@ -709,7 +728,7 @@ class WallshiftApplet extends Applet.IconApplet {
                 if (err) Utils.error('Setting the wallpaper failed: ' + err.message);
                 else     this._wallpaperChanged(monitors, isNewChange, monitorImages);
                 this._checkPending();
-            });
+            }, this._managedNames(monitors));
             return;
         }
 
@@ -719,13 +738,84 @@ class WallshiftApplet extends Applet.IconApplet {
 
             if (err) {
                 Utils.error('Compositor failed: ' + err.message);
+            } else if (this._slideshow && this._slideshow.isOn() && this._managedNames(monitors).length === 0) {
+                // The slideshow was turned on, and every monitor paused, while the composite
+                // was being built: writing it would end that slideshow.
             } else {
+                // The one slideshow switch goes off just before the new picture.
+                let tookOver = this._slideshow && this._managedNames(monitors).length > 0 &&
+                               this._slideshow.turnOff();
                 this._applyWallpaper(outputPath, pictureOptions);
+                if (tookOver) this._onSlideshowOff(null);
                 this._wallpaperChanged(monitors, isNewChange, monitorImages);
             }
 
             this._checkPending();
         });
+    }
+
+    // ── Cinnamon's own slideshow (modules/Slideshow.js, Q7) ───────────────────────
+
+    // The connectors of the monitors Wallshift rotates: enabled, and not paused.
+    _managedNames(monitors) {
+        let view = Object.assign({}, this._rotationView(), { slideshowOn: n => this._slideshowOn(n) });
+        return Slideshow.managedMonitors(view, monitors, !!this._syncMode);
+    }
+
+    // Monitor labels for connector names, as the menu writes them: the display name,
+    // and the connector too when it differs (two identical monitors share a name).
+    _monitorLabels(connectors) {
+        let monitors = this._monitorManager ? this._monitorManager.getMonitors() : [];
+        return connectors.map(c => {
+            let m = monitors.find(x => x.name === c);
+            return m && m.displayName && m.displayName !== c ? m.displayName + ' (' + c + ')' : c;
+        });
+    }
+
+    // A change just turned Cinnamon's slideshow off (on `connectors`; null on 6.6,
+    // where it is one switch for every monitor). Said once, when it happens.
+    _onSlideshowOff(connectors) {
+        if (this._destroyed) return;
+        this._notify(_('Wallshift'), Slideshow.turnedOffText(connectors ? this._monitorLabels(connectors) : [], !connectors));
+    }
+
+    // The user turned Cinnamon's slideshow back on for monitors Wallshift rotates
+    // (6.8). Wallshift does not fight it: those monitors are paused.
+    _onSlideshowOn(connectors) {
+        if (this._destroyed || !this._stateManager) return;
+        for (let c of connectors) this._stateManager.setMonitorPaused(c, true);
+        this._updateTooltip();
+        this._notify(_('Wallshift'), Slideshow.pausedText(this._monitorLabels(connectors), false));
+    }
+
+    // The same on 6.6, where the one switch covers every monitor: all the monitors
+    // Wallshift rotates are paused.
+    _onLegacySlideshowOn() {
+        if (this._destroyed || !this._stateManager || !this._monitorManager) return;
+        let names = this._managedNames(this._monitorManager.getMonitors());
+        if (!names.length) return;
+        for (let c of names) this._stateManager.setMonitorPaused(c, true);
+        this._updateTooltip();
+        this._notify(_('Wallshift'), Slideshow.pausedText([], true));
+    }
+
+    // Is Cinnamon's slideshow running on this monitor? (On 6.6: on at all.)
+    _slideshowOn(name) {
+        if (this._backgroundList) return !!this._backgroundList.hasSlideshow(name);
+        return !!(this._slideshow && this._slideshow.isOn());
+    }
+
+    // A monitor was resumed in Wallshift. If Cinnamon's slideshow is on there
+    // (it paused the monitor, or the user paused it themselves), changing the
+    // picture turns the slideshow off again.
+    _onMonitorResumed(name) {
+        if (this._destroyed || !this._getSlotConfig(name).enabled) return;
+        if (this._stateManager.isMonitorPaused(name)) return;     // paused again meanwhile
+        if (this._compositeInProgress) {      // a change is being made: do this one after it
+            (this._resumeQueue = this._resumeQueue || new Set()).add(name);
+            return;
+        }
+        if (this._slideshowOn(name)) this._changeMonitorWallpaper(name);
     }
 
     // The new wallpaper is showing: remember it, tell the carousel, notify.
@@ -762,6 +852,11 @@ class WallshiftApplet extends Applet.IconApplet {
         if (this._pendingChange) {
             this._pendingChange = false;
             this._changeWallpaper();
+        }
+        if (this._resumeQueue && this._resumeQueue.size) {
+            let names = [...this._resumeQueue];
+            this._resumeQueue.clear();
+            for (let n of names) this._onMonitorResumed(n);
         }
     }
 
@@ -1241,6 +1336,10 @@ class WallshiftApplet extends Applet.IconApplet {
         if (this._backgroundList) {      // Cinnamon 6.8 wallpaper list: signals, wait timer
             this._backgroundList.destroy();
             this._backgroundList = null;
+        }
+        if (this._slideshow) {           // Cinnamon 6.6: the slideshow switch's signal
+            this._slideshow.destroy();
+            this._slideshow = null;
         }
         if (this._folderWatcher) {       // file monitors, walks, settle and poll timers
             this._folderWatcher.destroy();
