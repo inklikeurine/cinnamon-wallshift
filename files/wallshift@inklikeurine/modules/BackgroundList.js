@@ -10,6 +10,15 @@
 // about a second after it is made, and switching the mode rebuilds it, again
 // reported later. A change asked for meanwhile waits, and fails after
 // READY_TIMEOUT_SECONDS so the applet is never stuck waiting.
+//
+// Cinnamon 6.8 has its own slideshow, a switch on each monitor's entry. On the
+// monitors Wallshift rotates ("managed" ones, named by the caller) a change turns
+// that switch off in the same save() as the picture (and calls onSlideshowOff
+// with those connectors). If the switch is turned on
+// again later (System Settings), onSlideshowOn(connectors) is called, and the
+// caller decides what to do; read from the switch, never from config-changed
+// alone, since Wallshift's own saves send that signal too. A monitor that is not
+// managed and has its slideshow on is left alone: nothing is written to it.
 
 const GLib = imports.gi.GLib;
 const Gio  = imports.gi.Gio;
@@ -46,8 +55,11 @@ var BackgroundList = class BackgroundList {
         this._timerId = 0;
         this._saved   = new Set();  // monitors whose entry Wallshift has fully saved
         this._unmatched = null;     // the last assignments, while one had no entry yet
+        this._managed = null;       // Set of the connectors Wallshift rotates (last apply)
+        this.onSlideshowOff = null; // function(connectors): a change turned Cinnamon's slideshow off there
+        this.onSlideshowOn = null;  // function(connectors): the user turned a slideshow back on
         this._signalIds = [
-            this._list.connect('config-changed',   () => this._flush()),
+            this._list.connect('config-changed',   () => { this._flush(); this._checkSlideshow(); }),
             this._list.connect('monitors-changed', () => this._onMonitorsChanged()),
         ];
     }
@@ -58,19 +70,36 @@ var BackgroundList = class BackgroundList {
     // assignments: { 'DP-1': { path: '/img.jpg', scaling: 'zoom' }, ... }
     //              Monitors without one keep the picture they have.
     // callback:    function(err), once the settings are written or have failed
+    // managed:     optional, the connectors Wallshift rotates (an array). Their
+    //              slideshow is turned off; a monitor outside it with a slideshow
+    //              on is not written to. Without it the slideshow is not looked at.
     //
     // A change asked for while an earlier one still waits joins it (the newer
-    // image wins for a monitor in both), and both callbacks get the result.
-    apply(monitors, assignments, callback) {
+    // image wins for a monitor in both, the newer list of managed monitors wins),
+    // and both callbacks get the result.
+    apply(monitors, assignments, callback, managed) {
         let p = this._pending;
         if (p) {
             p.assignments = Object.assign({}, p.assignments, assignments);
             p.callbacks.push(callback);
+            if (managed) p.managed = new Set(managed);
         } else {
-            this._pending = { assignments, callbacks: [callback], switched: false };
+            this._pending = { assignments, callbacks: [callback], switched: false,
+                              managed: managed ? new Set(managed) : null };
             this._armTimeout();
         }
+        if (managed) this._managed = new Set(managed);
         this._flush();
+    }
+
+    // Is a Cinnamon slideshow running on this monitor right now?
+    hasSlideshow(connector) {
+        if (!this._list) return false;
+        for (let i = 0; i < this._list.get_n_items(); i++) {
+            let item = this._list.get_item(i);
+            if (item.connector === connector) return !!item.slideshow;
+        }
+        return false;
     }
 
     destroy() {
@@ -82,6 +111,9 @@ var BackgroundList = class BackgroundList {
         this._clearTimeout();
         this._pending = null;      // its callbacks are never called; the applet is gone
         this._unmatched = null;
+        this._managed = null;
+        this.onSlideshowOff = null;
+        this.onSlideshowOn = null;
     }
 
     // ── Internal ───────────────────────────────────────────────────────────────
@@ -90,7 +122,8 @@ var BackgroundList = class BackgroundList {
     // plugged in) gets its image once the list has it.
     _onMonitorsChanged() {
         if (!this._pending && this._unmatched) {
-            this._pending = { assignments: this._unmatched, callbacks: [], switched: false };
+            this._pending = { assignments: this._unmatched, callbacks: [], switched: false,
+                              managed: this._managed ? new Set(this._managed) : null };
             this._unmatched = null;
             this._armTimeout();
         }
@@ -115,12 +148,20 @@ var BackgroundList = class BackgroundList {
             return;
         }
 
-        let fullSave = p.switched, changed = false, matched = 0;
+        let fullSave = p.switched, changed = false, matched = 0, slideshowOff = [];
         for (let i = 0; i < this._list.get_n_items(); i++) {
             let item = this._list.get_item(i);
+            let mine = !!p.managed && p.managed.has(item.connector);
+            // Cinnamon's slideshow goes off here, in the same save() as the picture.
+            if (mine && item.slideshow) {
+                item.slideshow = false;
+                fullSave = true;
+                slideshowOff.push(item.connector);
+            }
             let asgn = p.assignments[item.connector];
             if (!asgn || !asgn.path) continue;
             matched++;
+            if (p.managed && item.slideshow && !mine) continue;   // that slideshow is not ours to override
             let uri  = Gio.File.new_for_path(asgn.path).get_uri();
             let opts = PICTURE_OPTIONS[asgn.scaling] || 'zoom';
             if (item.picture_uri !== uri) { item.picture_uri = uri; changed = true; }
@@ -153,6 +194,22 @@ var BackgroundList = class BackgroundList {
             return;
         }
         this._finish(p, null);
+        if (slideshowOff.length && this.onSlideshowOff) this.onSlideshowOff(slideshowOff);
+    }
+
+    // The user turned a slideshow on for a monitor Wallshift rotates. Looked for
+    // on every config-changed, but only when no change of ours is waiting (the
+    // mode switch copies a slideshow to every entry before we have turned it off).
+    _checkSlideshow() {
+        if (this._pending || !this._managed || !this.onSlideshowOn || !this._list) return;
+        let on = [];
+        for (let i = 0; i < this._list.get_n_items(); i++) {
+            let item = this._list.get_item(i);
+            if (this._managed.has(item.connector) && item.slideshow) on.push(item.connector);
+        }
+        if (!on.length) return;
+        for (let c of on) this._managed.delete(c);   // told once; the next apply() says who is managed
+        this.onSlideshowOn(on);
     }
 
     _finish(p, err) {

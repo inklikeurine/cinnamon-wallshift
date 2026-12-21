@@ -1,0 +1,268 @@
+// Cinnamon 6.8's own slideshow (0.4.0, Q7): on the monitors Wallshift rotates it is
+// turned off, in the same save() as Wallshift's first pictures, and the user is
+// told once. If the user turns it back on, Wallshift does not fight: it pauses those
+// monitors (read from the monitors' slideshow switch, since Wallshift's own saves
+// send config-changed as well), and resuming a monitor turns the slideshow off again.
+//
+// CinnamonBg is replaced by a stand-in that behaves as the real one did in the
+// Mint 27 VM: empty until Cinnamon reports the monitors, a mode switch that rebuilds
+// the list later and copies the slideshow switch to every entry, one save() that
+// writes everything.
+imports.searchPath.unshift(ARGV[1]);
+const T = imports.lib;
+const appletDir = ARGV[0];
+imports.searchPath.unshift(ARGV[2] + '/support');
+const L = imports.appletLoader;
+const { notified } = L;
+const { WallshiftApplet, require } = L.load(T, appletDir);
+const BL = require('./modules/BackgroundList');
+const Actions = require('./modules/Actions');
+
+const Mode = { INDEPENDENT: 0, MIRROR: 1, SPANNED: 2 };
+
+class FakeItem {
+    constructor(connector, uri, options, slideshow) {
+        this.connector = connector;
+        this.picture_uri = uri;
+        this.picture_options = options;
+        this.slideshow = slideshow;
+    }
+}
+
+// connectors: the monitors Cinnamon reports. mode: the mode the user had.
+// slideshow: whether Cinnamon's slideshow was on (every entry, as in mirror mode).
+function fakeBg(connectors, mode, slideshow) {
+    const lists = [];
+    class List {
+        static new() { const l = new List(); lists.push(l); return l; }
+        constructor() {
+            this.connectors = connectors.slice();
+            this.mode = mode;
+            this.items = [];
+            this.loaded = false;
+            this.saves = [];           // [connector, slideshow, picture] of every entry, at each save()
+            this.writes = [];
+            this.handlers = new Map();
+            this.nextId = 1;
+        }
+        connect(sig, cb) { const id = this.nextId++; this.handlers.set(id, [sig, cb]); return id; }
+        disconnect(id) { if (!this.handlers.delete(id)) throw new Error('no handler ' + id); }
+        emit(sig) { for (const [s, cb] of [...this.handlers.values()]) if (s === sig) cb(this); }
+        get_monitor_infos() { return this.loaded ? this.connectors.map(c => ({ connector: c })) : []; }
+        get_n_items() { return this.items.length; }
+        get_item(i) { return this.items[i] || null; }
+        get_mode() { return this.mode; }
+        set_mode(m) { this.writes.push('mode ' + m); this.mode = m; this.items = []; }
+        save() {
+            this.writes.push('save');
+            this.saves.push(this.items.map(i => [i.connector, i.slideshow, i.picture_uri]));
+        }
+        save_pictures() { this.writes.push('save_pictures'); }
+        load() { this.loaded = true; this.rebuild(); this.emit('monitors-changed'); }
+        rebuild() {
+            const first = this.items[0] || new FakeItem(null, 'file:///old/user.jpg', 'zoom', slideshow);
+            this.items = this.mode === Mode.INDEPENDENT
+                ? this.connectors.map(c => new FakeItem(c, first.picture_uri, first.picture_options, first.slideshow))
+                : [new FakeItem(null, first.picture_uri, first.picture_options, first.slideshow)];
+            this.emit('config-changed');
+        }
+        // The user, in System Settings.
+        userTurnsSlideshow(connector, on) {
+            this.items.find(i => i.connector === connector).slideshow = on;
+            this.emit('config-changed');
+        }
+    }
+    return { Mode, List, lists };
+}
+
+const MONS = [{ name: 'DP-1' }, { name: 'HDMI-1' }];
+const asgn = (one, two) => {
+    const a = {};
+    if (one) a['DP-1'] = { path: one, scaling: 'zoom' };
+    if (two) a['HDMI-1'] = { path: two, scaling: 'zoom' };
+    return a;
+};
+
+// ── The wallpaper list ─────────────────────────────────────────────────────────
+
+T.run('a slideshow Cinnamon had on is turned off in the same save() as the first pictures, and said once (Q7)', () => {
+    const Bg = fakeBg(['DP-1', 'HDMI-1'], Mode.MIRROR, true);
+    const bl = new BL.BackgroundList(Bg);
+    const l = Bg.lists[0];
+    const off = [], on = [], results = [];
+    bl.onSlideshowOff = c => off.push(c);
+    bl.onSlideshowOn = c => on.push(c);
+    l.load();
+    bl.apply(MONS, asgn('/w/a.jpg', '/w/b.jpg'), err => results.push(err), ['DP-1', 'HDMI-1']);
+    l.rebuild();    // the mode switch rebuilds the list, and copies the slideshow to every entry
+    T.eq(l.writes, ['mode ' + Mode.INDEPENDENT, 'save'], 'one save after the mode switch');
+    T.eq(l.saves[0], [['DP-1', false, 'file:///w/a.jpg'], ['HDMI-1', false, 'file:///w/b.jpg']],
+        'the pictures and the slideshow switches off are in that one save');
+    T.eq(off, [['DP-1', 'HDMI-1']], 'the notice is asked for once, for both monitors');
+    T.eq(on, [], 'the copy the mode switch made is not taken for the user turning the slideshow on');
+    T.eq(results, [null]);
+    bl.apply(MONS, asgn('/w/c.jpg', '/w/d.jpg'), () => {}, ['DP-1', 'HDMI-1']);
+    T.eq(off, [['DP-1', 'HDMI-1']], 'a later rotation says nothing more');
+    bl.destroy();
+});
+
+T.run('a monitor Wallshift does not rotate keeps its slideshow, and is not written to (Q7)', () => {
+    const Bg = fakeBg(['DP-1', 'HDMI-1'], Mode.INDEPENDENT, true);
+    const bl = new BL.BackgroundList(Bg);
+    const l = Bg.lists[0];
+    const off = [];
+    bl.onSlideshowOff = c => off.push(c);
+    l.load();
+    bl.apply(MONS, asgn('/w/a.jpg', '/w/b.jpg'), () => {}, ['DP-1']);
+    T.eq(l.items.map(i => [i.connector, i.slideshow, i.picture_uri]),
+        [['DP-1', false, 'file:///w/a.jpg'], ['HDMI-1', true, 'file:///old/user.jpg']],
+        'DP-1 is Wallshift\'s; HDMI-1 keeps its slideshow and the picture it shows');
+    T.eq(off, [['DP-1']]);
+    bl.destroy();
+});
+
+T.run('a slideshow the user turns back on is reported once, read from the switch (Q7)', () => {
+    const Bg = fakeBg(['DP-1', 'HDMI-1'], Mode.INDEPENDENT, true);
+    const bl = new BL.BackgroundList(Bg);
+    const l = Bg.lists[0];
+    const on = [];
+    bl.onSlideshowOn = c => on.push(c);
+    l.load();
+    bl.apply(MONS, asgn('/w/a.jpg', '/w/b.jpg'), () => {}, ['DP-1', 'HDMI-1']);
+    l.emit('config-changed');
+    T.eq(on, [], 'config-changed alone (Wallshift\'s own saves send it) is not enough');
+    l.userTurnsSlideshow('HDMI-1', true);
+    T.eq(on, [['HDMI-1']], 'the switch on one monitor is');
+    l.emit('config-changed');
+    T.eq(on, [['HDMI-1']], 'and it is said only once');
+    T.eq(l.items.find(i => i.connector === 'DP-1').slideshow, false, 'the other monitor is untouched');
+    bl.destroy();
+});
+
+T.run('after the user turned a slideshow on, Wallshift leaves that monitor alone until it is resumed (Q7)', () => {
+    const Bg = fakeBg(['DP-1', 'HDMI-1'], Mode.INDEPENDENT, false);
+    const bl = new BL.BackgroundList(Bg);
+    const l = Bg.lists[0];
+    l.load();
+    bl.apply(MONS, asgn('/w/a.jpg', '/w/b.jpg'), () => {}, ['DP-1', 'HDMI-1']);
+    l.userTurnsSlideshow('HDMI-1', true);
+    l.items[1].picture_uri = 'file:///slides/s1.jpg';          // what the slideshow shows now
+    bl.apply(MONS, asgn('/w/c.jpg', '/w/b.jpg'), () => {}, ['DP-1']);   // HDMI-1 is paused: not managed
+    T.eq(l.items.map(i => i.picture_uri), ['file:///w/c.jpg', 'file:///slides/s1.jpg'],
+        'the saved picture of the paused monitor is not put back over the slideshow');
+    T.eq(bl.hasSlideshow('HDMI-1'), true);
+    T.eq(bl.hasSlideshow('DP-1'), false);
+    bl.apply(MONS, asgn('/w/c.jpg', '/w/e.jpg'), () => {}, ['DP-1', 'HDMI-1']);   // resumed
+    T.eq(l.items.map(i => [i.slideshow, i.picture_uri]), [[false, 'file:///w/c.jpg'], [false, 'file:///w/e.jpg']],
+        'resumed: the slideshow goes off and Wallshift\'s picture shows');
+    bl.destroy();
+});
+
+T.run('destroy() stops the slideshow reports (Q7)', () => {
+    const Bg = fakeBg(['DP-1'], Mode.INDEPENDENT, false);
+    const bl = new BL.BackgroundList(Bg);
+    const l = Bg.lists[0];
+    const on = [];
+    bl.onSlideshowOn = c => on.push(c);
+    l.load();
+    bl.apply([{ name: 'DP-1' }], { 'DP-1': { path: '/w/a.jpg', scaling: 'zoom' } }, () => {}, ['DP-1']);
+    bl.destroy();
+    T.eq(bl.onSlideshowOn, null, 'the handler is let go');
+    T.eq(l.handlers.size, 0);
+});
+
+// ── The applet ─────────────────────────────────────────────────────────────────
+
+const AMONS = [
+    { name: 'DP-1',   displayName: 'ACME 27Q', primary: true },
+    { name: 'HDMI-1', displayName: 'Contoso U32' },
+    { name: 'DP-2',   displayName: 'DP-2' },
+];
+function fakeApplet(opts) {
+    const a = Object.create(WallshiftApplet.prototype);
+    const paused = new Set(opts.paused || []);
+    a._destroyed = false;
+    a._syncMode = !!opts.sync;
+    a._monitorConfig = { monitors: { 'DP-2': { enabled: false } } };
+    a._globalFolder = '/w';
+    a._monitorManager = { getMonitors: () => AMONS };
+    a._stateManager = {
+        isMonitorPaused: n => paused.has(n),
+        setMonitorPaused: (n, v) => { v ? paused.add(n) : paused.delete(n); },
+        getMonitorRecord: () => null,
+    };
+    a.paused = paused;
+    a._updateTooltip = () => { a.tooltips = (a.tooltips || 0) + 1; };
+    a._changeMonitorWallpaper = n => { (a.changed = a.changed || []).push(n); };
+    return a;
+}
+
+T.run('the monitors Wallshift rotates are the enabled ones that are not paused (Q7)', () => {
+    const a = fakeApplet({ paused: ['HDMI-1'] });
+    T.eq(a._managedNames(AMONS), ['DP-1'], 'DP-2 is disabled in Wallshift, HDMI-1 is paused');
+    const s = fakeApplet({ paused: ['HDMI-1'], sync: true });
+    T.eq(s._managedNames(AMONS), ['DP-1', 'HDMI-1'], 'in Sync mode the per-monitor pause does not apply');
+});
+
+T.run('a change on Cinnamon 6.8 names the monitors Wallshift rotates to the wallpaper list (Q7)', () => {
+    const a = fakeApplet({ paused: ['HDMI-1'] });
+    let managed = null;
+    a._backgroundList = { apply: (m, as, cb, mg) => { managed = mg; } };
+    a._compose(AMONS, {}, false, null);
+    T.eq(managed, ['DP-1']);
+});
+
+T.run('a slideshow turned back on pauses those monitors and says why (Q7)', () => {
+    const a = fakeApplet({});
+    notified.length = 0;
+    a._onSlideshowOn(['HDMI-1']);
+    T.ok(a._stateManager.isMonitorPaused('HDMI-1'), 'paused');
+    T.ok(!a._stateManager.isMonitorPaused('DP-1'), 'the other monitor keeps rotating');
+    T.eq(a.tooltips, 1, 'the tooltip is refreshed');
+    T.eq(notified.length, 1);
+    T.ok(notified[0][1].includes('Contoso U32 (HDMI-1)') && /slideshow/i.test(notified[0][1]) && /paused/.test(notified[0][1]),
+        'the notice names the monitor and the slideshow: ' + notified[0][1]);
+});
+
+T.run('the notice that Wallshift turned the slideshow off names the monitors (Q7)', () => {
+    const a = fakeApplet({});
+    notified.length = 0;
+    a._onSlideshowOff(['DP-1', 'HDMI-1']);
+    T.eq(notified.length, 1);
+    T.ok(notified[0][1].includes('ACME 27Q (DP-1), Contoso U32 (HDMI-1)') && /turned off/.test(notified[0][1]),
+        'names both monitors: ' + notified[0][1]);
+    a._destroyed = true;
+    a._onSlideshowOff(['DP-1']);
+    T.eq(notified.length, 1, 'nothing after the applet is removed');
+});
+
+T.run('the notices read right for one monitor and for several (Q7)', () => {
+    const Slideshow = require('./modules/Slideshow');
+    const one = Slideshow.pausedText(['A (DP-1)'], false), two = Slideshow.pausedText(['A (DP-1)', 'B (DP-2)'], false);
+    T.ok(one.includes('A (DP-1)') && one.includes('paused that monitor'), one);
+    T.ok(two.includes('A (DP-1), B (DP-2)') && two.includes('paused those monitors'), two);
+    const off1 = Slideshow.turnedOffText(['A (DP-1)'], false), off2 = Slideshow.turnedOffText(['A (DP-1)', 'B (DP-2)'], false);
+    T.ok(off1.includes('pauses that monitor') && off2.includes('pauses those monitors'), 'turned-off notice: one / several');
+});
+
+T.run('resuming a monitor whose slideshow is on changes its picture, which turns the slideshow off (Q7)', () => {
+    const a = fakeApplet({});
+    a._backgroundList = { hasSlideshow: n => n === 'HDMI-1' };
+    Actions.run(a, 'monitor-pause', 'HDMI-1', false);
+    T.eq(a.changed, ['HDMI-1'], 'resumed with a slideshow on: its next picture is set now');
+    a.changed = [];
+    Actions.run(a, 'monitor-pause', 'DP-1', false);
+    T.eq(a.changed, [], 'no slideshow there: resuming only resumes');
+    Actions.run(a, 'monitor-pause', 'HDMI-1', true);
+    T.eq(a.changed, [], 'pausing does nothing more');
+    T.ok(a._stateManager.isMonitorPaused('HDMI-1'));
+});
+
+T.run('the 6.8 wallpaper list is wired to the applet\'s slideshow handling (Q7)', () => {
+    const { src } = L.load(T, appletDir);
+    const ctor = src.slice(src.indexOf('constructor('), src.indexOf('_bindSettings() {'));
+    T.ok(/_backgroundList\.onSlideshowOff\s*=/.test(ctor) && /_backgroundList\.onSlideshowOn\s*=/.test(ctor),
+        'the constructor sets both handlers');
+});
+
+T.exit();

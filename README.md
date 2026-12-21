@@ -31,6 +31,10 @@ Purely local — no downloads, no internet.
   scroll for previous / next; middle-click to pause.
 - **Keyboard shortcuts** — for Next, Previous, Pause, Swap and the carousel (on the
   monitor under the mouse pointer). None are set until you choose them.
+- **Cinnamon's own slideshow** — on the monitors Wallshift rotates, Cinnamon's
+  built-in slideshow is turned off (with a one-time notice), so the two never
+  fight over the wallpaper. Turn it back on in *System Settings → Backgrounds* and
+  Wallshift pauses those monitors instead of fighting it.
 - Optional change notifications.
 
 ## Requirements
@@ -96,11 +100,23 @@ with an EXIF orientation tag (JPEG) are shown upright, in wallpapers and thumbna
   doesn't wait for them; a couple of
   minutes after login, the thumbnails of images no longer in your folders are
   deleted (not while a chosen folder is missing, such as an unplugged drive).
-  Nothing is written to gsettings except the wallpaper itself. On Cinnamon 6.6
-  that is the composite's URI and picture option. On Cinnamon 6.8 it is each
-  monitor's own image and fit, in Cinnamon's per-monitor wallpaper list; Wallshift
+  Nothing is written to gsettings except the wallpaper itself and Cinnamon's
+  slideshow switch (see below). On Cinnamon 6.6 the wallpaper is the composite's
+  URI and picture option. On Cinnamon 6.8 it is each monitor's own image and fit,
+  in Cinnamon's per-monitor wallpaper list; Wallshift
   sets *System Settings → Backgrounds* to one picture per monitor for that, and
   a monitor Wallshift doesn't rotate keeps the picture it had.
+- Cinnamon's own slideshow (*System Settings → Backgrounds*): a monitor Wallshift
+  rotates (enabled in Wallshift, and not paused) has it turned off, in the same
+  write as Wallshift's first picture there, and a notice says so once. On Cinnamon
+  6.8 the slideshow is per monitor, so only those monitors change; on Cinnamon 6.6
+  it is one switch for every monitor (`slideshow-enabled` in
+  `org.cinnamon.desktop.background.slideshow`), so it goes off for all of them.
+  Monitors disabled in Wallshift, and the slideshow's other settings (delay,
+  order), are left alone. If you turn the slideshow back on, Wallshift does not
+  fight it: it pauses those monitors (every monitor on 6.6) and says so, and
+  leaves the slideshow running there. Resume a monitor from the Wallshift menu
+  to turn its slideshow off again and carry on rotating.
 - Network requests: none.
 - X11 only: the spanned-composite approach and the `org.cinnamon.desktop.background`
   path do not apply to Wayland.

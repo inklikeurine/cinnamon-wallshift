@@ -20,6 +20,7 @@
     "Object.values(imports.ui.main.settingsManager.uuids['wallshift@inklikeurine'] || {}).filter(Boolean).length === 1",
     "typeof imports.ui.appletManager.getRunningInstancesForUuid('wallshift@inklikeurine')[0]._changeWallpaper === 'function'",
     "imports.ui.appletManager.getRunningInstancesForUuid('wallshift@inklikeurine')[0]._imagePools instanceof Map",
+    "(function(){ const a = imports.ui.appletManager.getRunningInstancesForUuid('wallshift@inklikeurine')[0]; const p = globalThis.__wallshiftPrev; const slideshowReleased = p._slideshow === null && p._backgroundList === null; return slideshowReleased && (a._backgroundList ? (a._slideshow === null && typeof a._backgroundList.onSlideshowOff === 'function' && typeof a._backgroundList.onSlideshowOn === 'function') : (a._slideshow !== null && typeof a._slideshow.isOn === 'function')); })()",
     "imports.ui.appletManager.getRunningInstancesForUuid('wallshift@inklikeurine')[0]._timerId !== null",
     "imports.ui.appletManager.getRunningInstancesForUuid('wallshift@inklikeurine')[0]._scrollSigId > 0 && imports.ui.appletManager.getRunningInstancesForUuid('wallshift@inklikeurine')[0]._enterSigId > 0",
     "!globalThis.__wallshiftPrev._scrollSigId && !globalThis.__wallshiftPrev._enterSigId",
