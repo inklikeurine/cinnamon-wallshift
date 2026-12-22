@@ -111,7 +111,8 @@ T.run('the record grows with each takeover and shrinks when the user takes a mon
         'a later takeover keeps the mode that was recorded, and adds the monitor once');
     T.eq(Slideshow.addToRecord(null, 'list', ['DP-1'], null).mode, null, 'no mode change, no mode');
     T.eq(Slideshow.addToRecord(null, 'list', ['DP-1'], 'independent').mode, null, 'independent is not a mode to go back to');
-    T.eq(Slideshow.dropFromRecord(two, ['DP-1']), { kind: 'list', mode: 'mirror', monitors: ['HDMI-1'] });
+    T.eq(Slideshow.dropFromRecord(two, ['DP-1']), { kind: 'list', mode: null, monitors: ['HDMI-1'] },
+        'the user\'s own choice of a monitor: the mode is left alone too');
     T.eq(Slideshow.dropFromRecord(two, ['DP-1', 'HDMI-1']), null, 'nothing left: no record, and no mode either');
     T.eq(Slideshow.dropFromRecord(two, null), null, 'null is everything (6.6)');
     T.eq(Slideshow.addToRecord(null, 'switch', [], null), { kind: 'switch' });
@@ -409,6 +410,33 @@ T.run('a slideshow the user turned on and off again themselves is not turned on 
     panels(OFF_PANEL);
     a.on_applet_removed_from_panel(false);
     T.eq(a.list.writes, [], 'they chose that: nothing is put back');
+});
+
+T.run('after the user chose a slideshow of their own, Wallshift leaves the mode alone, and still restores the rest (Q8)', () => {
+    for (const offAgain of [false, true]) {
+        const a = applet68();                                   // mirror mode, slideshow on
+        takeOver(a);
+        a.list.userTurnsSlideshow('HDMI-1', true);              // the user, in System Settings
+        if (offAgain) a.list.userTurnsSlideshow('HDMI-1', false);
+        T.eq(a._stateManager.getSlideshowRestore(), { kind: 'list', mode: null, monitors: ['DP-1'] },
+            'turned on' + (offAgain ? ' and off again' : '') + ': the record has no mode any more');
+        a.list.writes.length = 0;
+        panels(OFF_PANEL);
+        a.on_applet_removed_from_panel(false);
+        T.eq(a.list.writes, ['save'], 'saved, and no mode written: it stays independent');
+        T.eq(shown(a.list).map(s => s[1]), [true, !offAgain], 'DP-1 got its slideshow back; HDMI-1 is as the user left it');
+    }
+});
+
+T.run('a monitor Wallshift takes again does not bring the mode back (Q8)', () => {
+    const a = applet68();
+    takeOver(a);
+    a.list.userTurnsSlideshow('HDMI-1', true);
+    a._stateManager.setMonitorPaused('HDMI-1', false);          // resumed from the menu
+    a._backgroundList.apply(AMONS, asgn('/w/a.jpg', '/w/c.jpg'), () => {}, ['DP-1', 'HDMI-1']);
+    T.eq(a._stateManager.getSlideshowRestore(), { kind: 'list', mode: null, monitors: ['DP-1', 'HDMI-1'] });
+    T.eq(Slideshow.addToRecord({ kind: 'list', mode: null, monitors: ['DP-1'] }, 'list', ['HDMI-1'], 'mirror').mode, null,
+        'whatever mode a later takeover reports');
 });
 
 T.run('a monitor resumed in Wallshift after the user\'s slideshow is in the record again (Q8)', () => {

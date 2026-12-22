@@ -131,7 +131,8 @@ with an EXIF orientation tag (JPEG) are shown upright, in wallpapers and thumbna
   you had (*mirror* or *spanned*). Nothing else is changed: the pictures stay as
   they are, and Cinnamon picks the slideshow's next picture itself. Where you had
   already turned the slideshow back on yourself, there is nothing to do and it is
-  left alone. Reloading or updating Wallshift does not do any of this; nor does
+  left alone, and the background mode then stays as Wallshift set it (one picture
+  per monitor), since you made your own per-monitor choice. Reloading or updating Wallshift does not do any of this; nor does
   moving it or its panel, unplugging the monitor its panel is on, or a Cinnamon
   restart or logout.
 - Network requests: none.

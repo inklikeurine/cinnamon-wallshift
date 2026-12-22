@@ -92,21 +92,26 @@ var cleanRecord = function(raw, kind) {
 
 // The record after Wallshift turned the slideshow off on these connectors (kind
 // 'list'; mode as above, or null), added to the record so far (cleaned, or null).
+// The first takeover decides the mode: a later one leaves it as it was, so a mode
+// dropped because of the user (below) is not brought back by Wallshift taking a
+// monitor again.
 var addToRecord = function(old, kind, connectors, mode) {
     if (kind === KIND_SWITCH) return { kind: KIND_SWITCH };
-    let rec = old && old.kind === KIND_LIST ? old : { kind: KIND_LIST, mode: null, monitors: [] };
-    let monitors = rec.monitors.slice();
+    let rec = old && old.kind === KIND_LIST ? old : null;
+    let monitors = rec ? rec.monitors.slice() : [];
     for (let c of connectors) if (!monitors.includes(c)) monitors.push(c);
-    return { kind: KIND_LIST, mode: RESTORE_MODES.includes(mode) ? mode : rec.mode, monitors };
+    return { kind: KIND_LIST, mode: rec ? rec.mode : (RESTORE_MODES.includes(mode) ? mode : null), monitors };
 };
 
 // The record after the user turned the slideshow on again on these connectors:
-// that is theirs now, so there is nothing of Wallshift's to put back there. Null
-// when nothing is left. connectors null drops everything (the 6.6 switch).
+// that is theirs now, so there is nothing of Wallshift's to put back there, and
+// their own per-monitor choice means the background mode is left as it is too
+// (mode null, and it stays null even if they turn the slideshow off again).
+// Null when nothing is left. connectors null drops everything (the 6.6 switch).
 var dropFromRecord = function(rec, connectors) {
     if (!rec || rec.kind !== KIND_LIST || !connectors) return null;
     let monitors = rec.monitors.filter(c => !connectors.includes(c));
-    return monitors.length ? { kind: KIND_LIST, mode: rec.mode, monitors } : null;
+    return monitors.length ? { kind: KIND_LIST, mode: null, monitors } : null;
 };
 
 // ── Cinnamon 6.6: the one switch ───────────────────────────────────────────────
