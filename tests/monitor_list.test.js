@@ -184,6 +184,19 @@ T.run('6.8: no monitor for a moment keeps the list; destroy releases every signa
     T.eq([m.layout.handlers.size, m.bg.handlers.size, m.screen.handlers.size], [0, 0, 0]);
 });
 
+T.run('6.8: removing the applet releases every signal, the wallpaper list let go first', () => {
+    const m = machine({ wm: [DP], list: listOf([DP]) });
+    const s = start(m);
+    const a = Object.create(WallshiftApplet.prototype);
+    a._poolGen = 0;
+    a._backgroundList = s.wallpapers;
+    a._monitorManager = s.manager;
+    a._unregisterShortcuts = () => {};
+    a._removedForGood = () => false;
+    a.on_applet_removed_from_panel();         // the applet's own order
+    T.eq([m.layout.handlers.size, m.bg.handlers.size], [0, 0]);
+});
+
 // ── Cinnamon 6.6 ───────────────────────────────────────────────────────────────
 
 T.run('6.6: GDK is behind Cinnamon\'s signal; its own signal brings the new list', () => {

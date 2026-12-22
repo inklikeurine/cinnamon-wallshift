@@ -98,6 +98,7 @@ class WallshiftApplet extends Applet.IconApplet {
         this._imagePools           = new Map();  // monitorName → ImagePool
         this._syncPool             = null;
         this._monitorsReady        = false;
+        this._startPending         = false;  // monitors known, rotation not started yet
         this._poolGen              = 0;      // Invalidates a superseded _setupImagePools()
         this._shortcutsRegistered  = false;  // keyboard shortcuts handed to Cinnamon
         this._pruneTimerId         = 0;      // the once-a-session thumbnail clean-up, pending
@@ -369,9 +370,26 @@ class WallshiftApplet extends Applet.IconApplet {
 
     // ── Monitor ready ──────────────────────────────────────────────────────────
 
+    // The first folder scan to finish from here on completes the start. A monitor
+    // or settings change made meanwhile replaces this scan with its own, so the
+    // start cannot hang on this one's callback.
     _onMonitorsReady(_monitors) {
         this._monitorsReady = true;
-        this._setupImagePools(() => this._restoreOrStart());
+        this._startPending  = true;
+        this._setupImagePools();
+    }
+
+    // Once. onDone is null for the start's own scan, which puts the saved pictures
+    // back. A change that replaced it brings its own onDone, which puts pictures
+    // up itself, so only the timer is left to start.
+    _completeStart(onDone) {
+        this._startPending = false;
+        if (!onDone) {
+            this._restoreOrStart();
+            return;
+        }
+        onDone();
+        if (!this._stateManager.isPaused()) this._startTimer();
     }
 
     // ── Thumbnail clean-up (#6) ────────────────────────────────────────────────
@@ -538,7 +556,8 @@ class WallshiftApplet extends Applet.IconApplet {
             this._schedulePrune();       // once a session; uses the pools current then
             this._schedulePrecache();
             if (this._folderWatcher) this._folderWatcher.setFolders(this._poolFolders());
-            if (onDone) onDone();
+            if (this._startPending) this._completeStart(onDone);
+            else if (onDone) onDone();
         };
 
         if (pending === 0) { finish(); return; }
