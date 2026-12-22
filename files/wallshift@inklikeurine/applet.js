@@ -1244,7 +1244,7 @@ class WallshiftApplet extends Applet.IconApplet {
 
         let canGoBack = this._stateManager.getHistoryAt(this._historyPosition + 1) !== null;
         this._prevItem.setSensitive(canGoBack);
-        this._pauseItem.setToggleState(this._stateManager.isPaused());
+        this._pauseItem.setToggleState(this._pauseShown());
 
         // Swap needs 2+ monitors with images, in independent mode; hidden with one monitor.
         this._swapItem.actor.visible = !single;
@@ -1324,17 +1324,41 @@ class WallshiftApplet extends Applet.IconApplet {
         menu.addMenuItem(this._actionItem('open-viewer', monName));
     }
 
+    // ── Pause Rotation (the top switch, middle-click, the shortcut) ──────────────
+    //
+    // It pauses everything. With one monitor connected the menu has no Pause row
+    // for that monitor, so it also stands for the monitor's own pause: it shows
+    // on for that pause too, and turning it off clears both.
+
+    // The connector of the only monitor connected, or null.
+    _soleMonitor() {
+        let monitors = this._monitorManager ? this._monitorManager.getMonitors() : [];
+        return monitors.length === 1 ? monitors[0].name : null;
+    }
+
+    // What the switch, the panel icon and the tooltip show. In Sync mode a
+    // monitor's own pause stops it only while Cinnamon's slideshow is on there
+    // (Slideshow.managedMonitors), so only then does it count.
+    _pauseShown() {
+        if (this._stateManager.isPaused()) return true;
+        let name = this._soleMonitor();
+        return !!name && this._stateManager.isMonitorPaused(name) &&
+               (!this._syncMode || this._slideshowOn(name));
+    }
+
     _onPauseToggled(paused) {
+        let resumed = paused ? null : this._soleMonitor();
         this._stateManager.setPaused(paused);
+        if (resumed) this._stateManager.setMonitorPaused(resumed, false);
         if (paused) this._stopTimer();
         else        this._startTimer();
         this._updatePanelIcon();
         this._updateTooltip();
+        if (resumed) this._onMonitorResumed(resumed);   // a Cinnamon slideshow there goes off again
     }
 
     _updatePanelIcon() {
-        this.set_applet_icon_symbolic_name(
-            this._stateManager.isPaused() ? ICON_PAUSED : ICON_NORMAL);
+        this.set_applet_icon_symbolic_name(this._pauseShown() ? ICON_PAUSED : ICON_NORMAL);
     }
 
     // The constructor runs before Cinnamon attaches the applet to its panel, so
@@ -1346,8 +1370,11 @@ class WallshiftApplet extends Applet.IconApplet {
     }
 
     // Rebuilt on every pointer entry, so "next change in …" is current without a timer.
+    // The icon is refreshed with it: what it shows also follows a monitor's pause,
+    // the monitors connected and Sync mode.
     _updateTooltip() {
         if (!this._stateManager) return;
+        this._updatePanelIcon();
         let pausedNames = [];
         if (this._monitorManager && !this._syncMode) {
             for (let m of this._monitorManager.getMonitors())
@@ -1355,7 +1382,7 @@ class WallshiftApplet extends Applet.IconApplet {
         }
         this.set_applet_tooltip(Utils.tooltipText({
             count:       this._getTotalImageCount(),
-            paused:      this._stateManager.isPaused(),
+            paused:      this._pauseShown(),
             pausedNames,
             secondsLeft: this._timerId
                 ? Utils.secondsUntilNext(this._timerStartedAt, this._timerInterval, GLib.get_monotonic_time())

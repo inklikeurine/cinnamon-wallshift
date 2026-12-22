@@ -69,6 +69,8 @@ They copy the applet's folder, `files/wallshift@inklikeurine`, into
 3. Left-click the icon for Next / Previous / Pause / Swap and the per-monitor menus
    (with one monitor its items sit directly in the menu; in Sync mode there is one
    *All monitors* submenu). Turn on *Carousel* there to browse thumbnails.
+   With one monitor, the *Pause Rotation* switch also shows and ends a pause of
+   that monitor (see *Notes / caveats*).
 4. Scroll on the icon to step through wallpapers; middle-click to pause or resume.
 
 Settings (*Configure…*, or the gear in *System Settings → Applets* — both open the
@@ -128,13 +130,14 @@ with an EXIF orientation tag (JPEG) are shown upright, in wallpapers and thumbna
   other settings (delay, order) are left alone. To use the slideshow instead,
   turn it back on in *System Settings → Backgrounds*: Wallshift does not fight
   it, but pauses those monitors (every monitor on 6.6), says so, and leaves the
-  slideshow running there. To go back to Wallshift, resume the monitor in the
-  Wallshift menu (*Pause Rotation* off): its slideshow is turned off again and
-  rotation carries on. In Sync mode the menu has no per-monitor pause: turn
-  Cinnamon's slideshow off again instead. On Cinnamon 6.6, while the slideshow
-  is on and every monitor is paused, Wallshift writes no wallpaper at all
-  (Cinnamon 6.6 ends its slideshow whenever another program changes the
-  wallpaper).
+  slideshow running there. To go back to Wallshift, turn *Pause Rotation* off
+  for that monitor in the Wallshift menu: its slideshow is turned off again and
+  rotation carries on. With one monitor connected that is the switch at the top
+  of the menu; with several it is the one in the monitor's own submenu, and in
+  Sync mode there is none, so turn Cinnamon's slideshow off again instead. On
+  Cinnamon 6.6, while the slideshow is on and every monitor is paused,
+  Wallshift writes no wallpaper at all (Cinnamon 6.6 ends its slideshow
+  whenever another program changes the wallpaper).
 - **Removing Wallshift:** taking Wallshift off the panel, or deleting the panel
   it is on, turns Cinnamon's own slideshow back on, exactly where Wallshift
   turned it off (the monitors on Cinnamon 6.8, the one switch on 6.6) and, on

@@ -30,7 +30,7 @@ var ACTIONS = {
     },
     'pause': {
         label: () => _('Pause Rotation'), icon: 'media-playback-pause-symbolic',
-        run: (a, _m, value) => a._onPauseToggled(value === undefined ? !a._stateManager.isPaused() : !!value),
+        run: (a, _m, value) => a._onPauseToggled(value === undefined ? !a._pauseShown() : !!value),
     },
     'swap': {
         label: () => _('Swap Images'), icon: 'object-flip-horizontal-symbolic', closesMenu: true,
