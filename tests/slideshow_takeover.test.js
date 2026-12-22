@@ -319,8 +319,8 @@ T.run('the notices read right for one monitor and for several (Q7)', () => {
     const one = Slideshow.pausedText(['A (DP-1)'], false), two = Slideshow.pausedText(['A (DP-1)', 'B (DP-2)'], false);
     T.eq(one, 'Cinnamon\u2019s slideshow is on for A (DP-1), so Wallshift paused that monitor. Resume it in the Wallshift menu.');
     T.eq(two, 'Cinnamon\u2019s slideshow is on for A (DP-1), B (DP-2), so Wallshift paused those monitors. Resume them in the Wallshift menu.');
-    T.eq(Slideshow.turnedOffText(['A (DP-1)', 'B (DP-2)'], false), 'Wallshift turned off Cinnamon\u2019s slideshow on A (DP-1), B (DP-2).');
-    T.eq(Slideshow.turnedOffText([], true), 'Wallshift turned off Cinnamon\u2019s slideshow.');
+    T.eq(Slideshow.turnedOffText(['A (DP-1)', 'B (DP-2)'], false), 'Wallshift turned off Cinnamon\u2019s slideshow on A (DP-1), B (DP-2). Removing Wallshift turns it back on.');
+    T.eq(Slideshow.turnedOffText([], true), 'Wallshift turned off Cinnamon\u2019s slideshow. Removing Wallshift turns it back on.');
     T.eq(Slideshow.pausedText([], true), 'Cinnamon\u2019s slideshow is on, so Wallshift paused rotation. Resume a monitor in the Wallshift menu.');
 });
 

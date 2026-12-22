@@ -4,7 +4,8 @@
 // AppletSettings / settings-schema.json. StateManager holds only what needs
 // to survive a Cinnamon restart but is NOT user-configurable via the settings
 // panel: global pause, per-monitor pause, per-monitor current image, history,
-// trashed paths.
+// trashed paths, and the record of what Wallshift switched off in Cinnamon's own
+// slideshow (to put back when Wallshift is removed; see Slideshow.js).
 
 const GLib = imports.gi.GLib;
 const Gio  = imports.gi.Gio;
@@ -125,6 +126,21 @@ var StateManager = class StateManager {
         }
     }
 
+    // ── What Wallshift switched off in Cinnamon's slideshow ────────────────────
+
+    // The record as saved, or null. It is whatever the file held: the caller
+    // checks it (Slideshow.cleanRecord) before trusting any of it.
+    getSlideshowRestore() {
+        let rec = this._state.slideshowRestore;
+        return rec && typeof rec === 'object' ? JSON.parse(JSON.stringify(rec)) : null;
+    }
+
+    // Keeps the record (null forgets it).
+    setSlideshowRestore(rec) {
+        this._state.slideshowRestore = rec || null;
+        this.save();
+    }
+
     // ── Trashed paths ──────────────────────────────────────────────────────────
 
     getTrashedPaths() { return this._state.trashedPaths.slice(); }
@@ -182,7 +198,8 @@ var StateManager = class StateManager {
             pausedMonitors: [],
             monitors:       {},
             history:        [],
-            trashedPaths:   []
+            trashedPaths:   [],
+            slideshowRestore: null
         };
     }
 

@@ -19,12 +19,16 @@
 // caller decides what to do; read from the switch, never from config-changed
 // alone, since Wallshift's own saves send that signal too. A monitor that is not
 // managed and has its slideshow on is left alone: nothing is written to it.
+// When Wallshift is removed for good it puts the slideshow back on the monitors it
+// turned it off on (restoreSlideshow(), Q8), and the background mode the user had.
 // Who is managed changes whenever a monitor is paused or resumed, so when the
 // caller sets managedNow() it is asked each time (at the save, and when looking
 // for a slideshow turned on); otherwise the list given to the last apply() is used.
 
 const GLib = imports.gi.GLib;
 const Gio  = imports.gi.Gio;
+
+const Utils = require('./modules/Utils');   // relative to the applet dir, as in applet.js
 
 const READY_TIMEOUT_SECONDS = 15;
 
@@ -61,7 +65,7 @@ var BackgroundList = class BackgroundList {
         this._managed = null;       // Set of the connectors Wallshift rotates (last apply)
         this._reported = new Set(); // connectors whose slideshow turned on was reported, until it goes off
         this.managedNow = null;     // function() → connectors Wallshift rotates right now (kept current by the caller)
-        this.onSlideshowOff = null; // function(connectors): a change turned Cinnamon's slideshow off there
+        this.onSlideshowOff = null; // function(connectors, mode): a change turned Cinnamon's slideshow off there; mode: 'mirror' or 'spanned' when the same change left that mode for independent, else null
         this.onSlideshowOn = null;  // function(connectors): the user turned a slideshow back on
         this._signalIds = [
             this._list.connect('config-changed',   () => { this._flush(); this._checkSlideshow(); }),
@@ -107,6 +111,41 @@ var BackgroundList = class BackgroundList {
         return false;
     }
 
+    // Wallshift is removed for good: turn the slideshow back on where Wallshift
+    // turned it off, as it was (Q8). Nothing else is touched: the pictures stay,
+    // and Cinnamon picks the slideshow's next picture itself.
+    //   connectors: the monitors it was turned off on
+    //   mode: 'mirror' or 'spanned' if Wallshift had to leave that mode (it goes
+    //         back to it), else null
+    // Done at once, on the list as it is: there is no waiting for anything, since
+    // the entries are changed and saved first and the mode is written last.
+    // Returns the connectors it turned the slideshow on for ([] when it did
+    // nothing: the list is not loaded, a monitor has gone, the slideshow is on
+    // already there, or the user changed the mode since: that is theirs now).
+    restoreSlideshow(connectors, mode) {
+        let done = [];
+        try {
+            if (!this._list || !this._ready() || !Array.isArray(connectors)) return done;
+            if (this._list.get_mode() !== this._Bg.Mode.INDEPENDENT) return done;
+            for (let i = 0; i < this._list.get_n_items(); i++) {
+                let item = this._list.get_item(i);
+                if (!connectors.includes(item.connector) || item.slideshow) continue;
+                item.slideshow = true;
+                done.push(item.connector);
+            }
+            if (!done.length) return done;
+            this._list.save();
+            // Mirror and spanned show the first entry on every monitor; it keeps the
+            // slideshow switch just saved. The mode is written after the save.
+            let back = typeof mode === 'string' ? this._Bg.Mode[mode.toUpperCase()] : undefined;
+            if (back !== undefined && back !== this._Bg.Mode.INDEPENDENT) this._list.set_mode(back);
+        } catch (e) {
+            Utils.warn('Could not turn Cinnamon\'s slideshow back on: ' + e.message);
+            return [];
+        }
+        return done;
+    }
+
     destroy() {
         if (this._list) {
             for (let id of this._signalIds) this._list.disconnect(id);
@@ -137,6 +176,13 @@ var BackgroundList = class BackgroundList {
         this._flush();
     }
 
+    // 'mirror' / 'spanned' for a mode Wallshift leaves when it takes over, else null.
+    _modeName(mode) {
+        for (let name of ['MIRROR', 'SPANNED'])
+            if (this._Bg.Mode[name] === mode) return name.toLowerCase();
+        return null;
+    }
+
     _ready() {
         return this._list.get_monitor_infos().length > 0 && this._list.get_n_items() > 0;
     }
@@ -150,6 +196,7 @@ var BackgroundList = class BackgroundList {
         if (this._list.get_mode() !== this._Bg.Mode.INDEPENDENT) {
             if (!p.switched) {
                 p.switched = true;
+                p.modeBefore = this._modeName(this._list.get_mode());
                 this._list.set_mode(this._Bg.Mode.INDEPENDENT);
             }
             return;
@@ -203,7 +250,7 @@ var BackgroundList = class BackgroundList {
             return;
         }
         this._finish(p, null);
-        if (slideshowOff.length && this.onSlideshowOff) this.onSlideshowOff(slideshowOff);
+        if (slideshowOff.length && this.onSlideshowOff) this.onSlideshowOff(slideshowOff, p.modeBefore || null);
     }
 
     // The user turned a slideshow on for a monitor Wallshift rotates. Looked for

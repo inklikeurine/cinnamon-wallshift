@@ -73,7 +73,7 @@ T.run('on Cinnamon 6.6 the slideshow goes off just before Wallshift\'s picture, 
     a._compose(MONS, {}, false, null);
     T.eq(a.wrote, [false], 'the switch was already off when the picture was written');
     T.eq(notified.length, 1, 'one notice');
-    T.eq(notified[0][1], 'Wallshift turned off Cinnamon\u2019s slideshow.');
+    T.eq(notified[0][1], 'Wallshift turned off Cinnamon\u2019s slideshow. Removing Wallshift turns it back on.');
     a._compose(MONS, {}, false, null);
     T.eq(notified.length, 1, 'the next change says nothing more');
     a._slideshow.destroy();

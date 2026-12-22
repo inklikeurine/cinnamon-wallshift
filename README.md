@@ -92,7 +92,8 @@ with an EXIF orientation tag (JPEG) are shown upright, in wallpapers and thumbna
 ## Notes / caveats
 
 - Runtime data lives in `~/.local/share/wallshift/` (current images, history,
-  pause flags, trashed paths, per-monitor config and, on Cinnamon 6.6, the
+  pause flags, trashed paths, a short record of what Wallshift turned off in
+  Cinnamon's own slideshow, per-monitor config and, on Cinnamon 6.6, the
   composite wallpaper).
   Carousel thumbnails are kept in `~/.cache/wallshift/thumbnails/`. They are made
   ahead of time, in the background at low priority, starting a minute after login
@@ -101,7 +102,9 @@ with an EXIF orientation tag (JPEG) are shown upright, in wallpapers and thumbna
   minutes after login, the thumbnails of images no longer in your folders are
   deleted (not while a chosen folder is missing, such as an unplugged drive).
   Nothing is written to gsettings except the wallpaper itself and Cinnamon's
-  slideshow switch (see below). On Cinnamon 6.6 the wallpaper is the composite's
+  slideshow switch (see below and *Removing Wallshift*). Wallshift reads the list
+  of applets and the list of panels (`enabled-applets`, `panels-enabled`) to tell a
+  removal from a reload, and never changes them. On Cinnamon 6.6 the wallpaper is the composite's
   URI and picture option. On Cinnamon 6.8 it is each monitor's own image and fit,
   in Cinnamon's per-monitor wallpaper list; Wallshift
   sets *System Settings → Backgrounds* to one picture per monitor for that, and
@@ -121,6 +124,17 @@ with an EXIF orientation tag (JPEG) are shown upright, in wallpapers and thumbna
   On Cinnamon 6.6, while the slideshow is on and every monitor is paused,
   Wallshift writes no wallpaper at all (Cinnamon 6.6 ends its slideshow whenever
   another program changes the wallpaper).
+- **Removing Wallshift:** taking Wallshift off the panel, or deleting the panel it
+  is on, turns Cinnamon's own
+  slideshow back on, exactly where Wallshift turned it off (the monitors on
+  Cinnamon 6.8, the one switch on 6.6) and, on 6.8, back in the background mode
+  you had (*mirror* or *spanned*). Nothing else is changed: the pictures stay as
+  they are, and Cinnamon picks the slideshow's next picture itself. Where you had
+  already turned the slideshow back on yourself, there is nothing to do and it is
+  left alone, and the background mode then stays as Wallshift set it (one picture
+  per monitor), since you made your own per-monitor choice. Reloading or updating Wallshift does not do any of this; nor does
+  moving it or its panel, unplugging the monitor its panel is on, or a Cinnamon
+  restart or logout.
 - Network requests: none.
 - X11 only: the spanned-composite approach and the `org.cinnamon.desktop.background`
   path do not apply to Wayland.
