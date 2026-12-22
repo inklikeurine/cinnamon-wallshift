@@ -28,6 +28,26 @@ var restore = function(view, monitors) {
     return assignments;
 };
 
+// After a monitor change: give a picture to each monitor `assignments` has none
+// for, except paused or disabled ones (Sync mode: the picture the others show,
+// paused or not). Adds them to `assignments` and returns every monitor's picture,
+// as a change to record; null when nothing was added.
+var addMissing = function(view, monitors, assignments, opts) {
+    let added = false;
+    for (let mon of monitors) {
+        if (assignments[mon.name] || !view.slot(mon.name).enabled) continue;
+        if (!opts.sync && view.isPaused(mon.name)) continue;
+        let shown = opts.sync && monitors.find(m => assignments[m.name] && view.slot(m.name).enabled);
+        let pool = opts.sync ? opts.syncPool : opts.pools.get(mon.name);
+        let path = shown ? assignments[shown.name].path : (pool ? pool.next() : null);
+        if (!path) continue;
+        assignments[mon.name] = assignment(view, mon.name, path);
+        added = true;
+    }
+    if (!added) return null;
+    return Object.fromEntries(Object.entries(assignments).map(([name, a]) => [name, a.path]));
+};
+
 // A history snapshot's monitor → path map, skipping files that are gone.
 var fromHistory = function(view, monitors, entry) {
     let assignments = {};

@@ -174,7 +174,7 @@ class WallshiftApplet extends Applet.IconApplet {
         this._folderWatcher = new FolderWatcher(root => this._onFolderChanged(root));
 
         // ── Monitor detection (async) ──────────────────────────────────────────
-        this._monitorManager = new MonitorManager(this);
+        this._monitorManager = new MonitorManager(this, this._backgroundList);
         this._monitorManager.init(monitors => this._onMonitorsReady(monitors),
             this._detectionInterval, this._detectionPollEnabled !== false);
 
@@ -1149,11 +1149,14 @@ class WallshiftApplet extends Applet.IconApplet {
         if (this._carouselManager) this._carouselManager.reopenAll(newMonitors);
         this._setupImagePools(() => {
             let assignments = this._restoreAssignments(newMonitors);
-            if (Object.keys(assignments).length > 0) {
-                this._compose(newMonitors, assignments, false, null);
-            } else {
+            if (Object.keys(assignments).length === 0) {
                 this._changeWallpaper();
+                return;
             }
+            // A monitor with no picture yet (plugged in for the first time) gets one now.
+            let images = Rotation.addMissing(this._rotationView(), newMonitors, assignments,
+                { sync: !!this._syncMode, syncPool: this._syncPool, pools: this._imagePools });
+            this._compose(newMonitors, assignments, !!images, images);
         });
     }
 

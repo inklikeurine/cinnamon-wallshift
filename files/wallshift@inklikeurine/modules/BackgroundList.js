@@ -101,6 +101,19 @@ var BackgroundList = class BackgroundList {
         this._flush();
     }
 
+    // The monitors Cinnamon's wallpaper list has: { connector, index, … } each, []
+    // until it has loaded. It follows the window manager a moment behind.
+    monitorInfos() {
+        return this._list ? this._list.get_monitor_infos() : [];
+    }
+
+    // callback() each time those monitors change; returns a function that stops it.
+    watchMonitors(callback) {
+        let list = this._list;
+        let id = list.connect('monitors-changed', () => callback());
+        return () => list.disconnect(id);
+    }
+
     // Is a Cinnamon slideshow running on this monitor right now?
     hasSlideshow(connector) {
         if (!this._list) return false;
