@@ -46,7 +46,7 @@ var edgeFor = function(setting, isPortrait) {
     return top ? 'top' : 'bottom';
 };
 
-// workArea: {x, y, width, height} from global.display.get_monitor_work_area().
+// workArea: {x, y, width, height}, Cinnamon's work area of the monitor.
 // panels:   the monitor's panels, [{ position, hideable, thickness }].
 var usableArea = function(workArea, panels) {
     let a = { x: workArea.x, y: workArea.y, width: workArea.width, height: workArea.height };

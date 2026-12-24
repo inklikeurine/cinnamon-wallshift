@@ -53,6 +53,8 @@ var DEFAULT_OPTIONS = { edge: 'bottom', thumbSize: 'medium', fileNames: 'hover',
 
 // ── CarouselManager ────────────────────────────────────────────────────────────
 
+let workAreaWarned = false;     // an unreadable work area is logged once
+
 var CarouselManager = class CarouselManager {
 
     constructor(stateManager, thumbnailCache, applet) {
@@ -670,15 +672,12 @@ class Carousel {
 
     // ── Work area ──────────────────────────────────────────────────────────────
 
+    // This monitor's number as Cinnamon counts them (work areas and panels go
+    // by it), or -1 when Cinnamon has no monitor at this one's place.
     _findMonitorIndex() {
-        let lms = Main.layoutManager.monitors;
-        for (let i = 0; i < lms.length; i++) {
-            let lm = lms[i];
-            if (lm.x === this.monitor.x && lm.y === this.monitor.y &&
-                lm.width === this.monitor.width && lm.height === this.monitor.height)
-                return i;
-        }
-        return Main.layoutManager.primaryIndex || 0;
+        let m = this.monitor;
+        return Main.layoutManager.monitors.findIndex(lm =>
+            lm.x === m.x && lm.y === m.y && lm.width === m.width && lm.height === m.height);
     }
 
     // The monitor's work area (fixed panels excluded) minus the room auto-hide
@@ -687,15 +686,26 @@ class Carousel {
         let idx = this._findMonitorIndex();
         let wa = { x: this.monitor.x, y: this.monitor.y, width: this.monitor.width, height: this.monitor.height };
         try {
-            let r = global.display.get_monitor_work_area(idx);
-            if (r && r.width > 0 && r.height > 0) wa = { x: r.x, y: r.y, width: r.width, height: r.height };
-        } catch(e) {}
+            if (idx < 0) throw new Error('Cinnamon has no monitor at that place');
+            // In screen coordinates. Cinnamon 6.6's own code asks the workspace
+            // like this; 6.8 wraps it as layoutManager.getWorkAreaForMonitor(),
+            // which 6.6 does not have.
+            let r = global.workspace_manager.get_workspace_by_index(0).get_work_area_for_monitor(idx);
+            if (!(r.width > 0 && r.height > 0)) throw new Error('it is empty');
+            wa = { x: r.x, y: r.y, width: r.width, height: r.height };
+        } catch(e) {
+            if (!workAreaWarned) {
+                workAreaWarned = true;
+                Utils.warn('Could not read the work area, so the carousel may cover panels: ' + e.message);
+            }
+        }
         let panels = [];
         try {
             for (let p of Main.panelManager.getPanelsInMonitor(idx)) {
                 if (!p) continue;
-                let thickness = p.height ||
-                    (p.panelPosition > 1 ? p.actor.get_width() : p.actor.get_height());
+                // The actor's size: 6.8's panel.height is deprecated and logs a
+                // warning every time it is read.
+                let thickness = p.panelPosition > 1 ? p.actor.get_width() : p.actor.get_height();
                 panels.push({ position: p.panelPosition, hideable: p.isHideable(), thickness });
             }
         } catch(e) {}

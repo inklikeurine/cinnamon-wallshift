@@ -126,6 +126,7 @@ var Tooltips = {
 };
 
 var monitors = [{ x: 0, y: 0, width: 1920, height: 1080 }];
+var panels = [];             // see setScreen()
 var Main = {
     layoutManager: {
         get monitors() { return monitors; },
@@ -133,13 +134,61 @@ var Main = {
         addChrome(actor) { chrome.add(actor); },
         removeChrome(actor) { if (!chrome.delete(actor)) throw new Error('removeChrome of an actor never added'); },
     },
-    panelManager: { getPanelsInMonitor: () => [] },
+    panelManager: { getPanelsInMonitor: i => panels.filter(p => p.monitorIndex === i) },
 };
 
-// global.display / global.stage for the carousel (added to the harness's global).
+// A panel as Cinnamon's: position is its PanelLoc (0 top, 1 bottom, 2 left,
+// 3 right), thickness its size across that edge, hideable true for auto-hide
+// and intelligent hide. `height` is 6.8's deprecated getter, which logs.
+function makePanel({ monitor, position, thickness, hideable }) {
+    const m = monitors[monitor];
+    const vertical = position > 1;
+    return {
+        monitorIndex: monitor, panelPosition: position,
+        isHideable: () => !!hideable,
+        actor: {
+            get_width: () => vertical ? thickness : m.width,
+            get_height: () => vertical ? m.height : thickness,
+        },
+        get height() {
+            globalThis.global.logWarning('panel.height should no longer be accessed.');
+            return thickness;
+        },
+    };
+}
+
+// The monitors and the panels on them ([{ monitor, position, thickness, hideable }]).
+function setScreen(newMonitors, panelList) {
+    monitors = newMonitors;
+    panels = (panelList || []).map(makePanel);
+}
+
+// Muffin's work area, in screen coordinates: the monitor less the struts, which
+// only fixed panels set. No such monitor gives an empty rectangle.
+function workAreaFor(index) {
+    const m = monitors[index];
+    if (!m) return { x: 0, y: 0, width: 0, height: 0 };
+    const a = { x: m.x, y: m.y, width: m.width, height: m.height };
+    for (const p of panels) {
+        if (p.monitorIndex !== index || p.isHideable()) continue;
+        const w = p.actor.get_width(), h = p.actor.get_height();
+        switch (p.panelPosition) {
+        case 0: a.y += h; a.height -= h; break;
+        case 1: a.height -= h; break;
+        case 2: a.x += w; a.width -= w; break;
+        case 3: a.width -= w; break;
+        }
+    }
+    return a;
+}
+
+// global.workspace_manager / global.stage for the carousel (added to the
+// harness's global). Neither 6.6 nor 6.8 has a work area call on global.display,
+// and 6.6 has no Main.layoutManager.getWorkAreaForMonitor.
 function installGlobal() {
-    globalThis.global.display = {
-        get_monitor_work_area: i => ({ x: monitors[i].x, y: monitors[i].y, width: monitors[i].width, height: monitors[i].height }),
+    globalThis.global.display = {};
+    globalThis.global.workspace_manager = {
+        get_workspace_by_index: () => ({ get_work_area_for_monitor: workAreaFor }),
     };
     globalThis.global.stage = {};
 }
