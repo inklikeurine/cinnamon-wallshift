@@ -95,6 +95,7 @@ class WallshiftApplet extends Applet.IconApplet {
         this._compositeInProgress  = false;
         this._pendingChange        = false;
         this._historyPosition      = 0;
+        this._latestImages         = {};   // the newest picture per monitor, for Next after Previous
         this._imagePools           = new Map();  // monitorName → ImagePool
         this._syncPool             = null;
         this._monitorsReady        = false;
@@ -745,7 +746,7 @@ class WallshiftApplet extends Applet.IconApplet {
                 this._compositeInProgress = false;
                 if (this._destroyed) return;
                 if (err) Utils.error('Setting the wallpaper failed: ' + err.message);
-                else     this._wallpaperChanged(monitors, isNewChange, monitorImages);
+                else     this._wallpaperChanged(monitors, assignments, isNewChange, monitorImages);
                 this._checkPending();
             }, this._managedNames(monitors));
             return;
@@ -766,7 +767,7 @@ class WallshiftApplet extends Applet.IconApplet {
                                this._slideshow.turnOff();
                 this._applyWallpaper(outputPath, pictureOptions);
                 if (tookOver) this._onSlideshowOff(null);
-                this._wallpaperChanged(monitors, isNewChange, monitorImages);
+                this._wallpaperChanged(monitors, assignments, isNewChange, monitorImages);
             }
 
             this._checkPending();
@@ -916,29 +917,37 @@ class WallshiftApplet extends Applet.IconApplet {
     }
 
     // The new wallpaper is showing: remember it, tell the carousel, notify.
-    _wallpaperChanged(monitors, isNewChange, monitorImages) {
-        if (isNewChange && monitorImages) {
-            // Monitors whose image actually changed (the rest were carried forward).
-            let changed = Rotation.changedMonitors(this._rotationView(), monitors, monitorImages);
-            for (let name in monitorImages) {
-                this._stateManager.setMonitorCurrentImage(name, monitorImages[name]);
-            }
-            if (this._historyPosition === 0) {
-                this._stateManager.pushHistory(monitorImages);
-            }
-            this._stateManager.save();
+    // Every picture put up becomes its monitor's current one, a step through
+    // history included, since Favorite, Trash, Swap and the rest act on that.
+    // Only a new change goes into history and is notified.
+    _wallpaperChanged(monitors, assignments, isNewChange, monitorImages) {
+        let isChange = !!(isNewChange && monitorImages);
+        // Monitors whose image actually changed (the rest were carried forward).
+        let changed = isChange
+            ? Rotation.changedMonitors(this._rotationView(), monitors, monitorImages) : [];
+        let shown = {};
+        for (let mon of monitors) {
+            let asgn = assignments[mon.name];
+            // 6.8: a monitor still running Cinnamon's slideshow was not written to.
+            if (asgn && !(this._backgroundList && this._backgroundList.hasSlideshow(mon.name)))
+                shown[mon.name] = asgn.path;
+        }
+        for (let name in shown) this._stateManager.setMonitorCurrentImage(name, shown[name]);
+        // The newest pictures, which Next comes back to. A step back leaves them
+        // alone; a change made while browsed back replaces the ones it changed.
+        this._latestImages = Object.assign({}, this._latestImages, this._historyPosition === 0
+            ? shown
+            : Object.fromEntries(changed.filter(m => shown[m.name]).map(m => [m.name, shown[m.name]])));
+        if (isChange && this._historyPosition === 0) this._stateManager.pushHistory(monitorImages);
+        this._stateManager.save();
 
-            for (let name in monitorImages) {
-                this._carouselManager.onWallpaperChanged(
-                    name, monitorImages[name]);
-            }
+        for (let name in shown) this._carouselManager.onWallpaperChanged(name, shown[name]);
 
-            if (this._showNotifications) {
-                let entries = changed.map(m =>
-                    ({ displayName: m.displayName || m.name, path: monitorImages[m.name] }));
-                if (entries.length)
-                    this._notify(_('Wallpaper changed'), Utils.changeNotificationBody(entries));
-            }
+        if (isChange && this._showNotifications) {
+            let entries = changed.map(m =>
+                ({ displayName: m.displayName || m.name, path: monitorImages[m.name] }));
+            if (entries.length)
+                this._notify(_('Wallpaper changed'), Utils.changeNotificationBody(entries));
         }
 
         this._updateTooltip();
@@ -995,9 +1004,7 @@ class WallshiftApplet extends Applet.IconApplet {
         if (step.kind === 'advance') {
             this._changeWallpaper();
         } else if (step.kind === 'restore') {
-            let monitors    = this._monitorManager.getMonitors();
-            let assignments = this._restoreAssignments(monitors);
-            if (Object.keys(assignments).length > 0) this._compose(monitors, assignments, false, null);
+            this._applyHistoryEntry({ monitors: this._latestImages });
         } else {
             this._applyHistoryEntry(step.entry);
         }
@@ -1005,12 +1012,14 @@ class WallshiftApplet extends Applet.IconApplet {
     }
 
     _applyHistoryEntry(entry) {
-        if (!entry) return;
+        if (!entry || !entry.monitors) return;
         let monitors    = this._monitorManager.getMonitors();
         let assignments = Rotation.fromHistory(this._rotationView(), monitors, entry);
-        if (Object.keys(assignments).length > 0) {
-            this._compose(monitors, assignments, false, null);
-        }
+        if (Object.keys(assignments).length === 0) return;
+        // A monitor the entry has no picture for (or whose file has gone) keeps
+        // its own; 6.6's composite would otherwise leave it black.
+        this._compose(monitors,
+            Object.assign(this._restoreAssignments(monitors), assignments), false, null);
     }
 
     // ── Per-monitor favorites & trash ──────────────────────────────────────────
