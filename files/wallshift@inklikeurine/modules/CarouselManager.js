@@ -13,6 +13,9 @@
 // input region: one actor spanning the tab row would swallow clicks beside the tab.
 // Where they go (edge, panels, auto-hide panels, portrait) is CarouselLayout.js.
 //
+// Both are moved below the panels in Main.uiGroup, so that panel menus open in
+// front of them.
+//
 // Collapsing fades the strip out and moves the tab, all four controls still on it,
 // onto the screen edge. Opening and closing fade (ANIM_TIME). Both actors are
 // added with visibleInFullscreen: false, so Cinnamon hides them while a
@@ -54,6 +57,7 @@ var DEFAULT_OPTIONS = { edge: 'bottom', thumbSize: 'medium', fileNames: 'hover',
 // ── CarouselManager ────────────────────────────────────────────────────────────
 
 let workAreaWarned = false;     // an unreadable work area is logged once
+let stackingWarned = false;     // so is a carousel that cannot be moved down
 
 var CarouselManager = class CarouselManager {
 
@@ -450,6 +454,26 @@ class Carousel {
     _addChrome(actor) {
         Main.layoutManager.addChrome(actor, { affectsStruts: false, visibleInFullscreen: false });
         this._chrome.push({ actor });
+        this._lowerBelowMenus(actor);
+    }
+
+    // Cinnamon opens a panel's menus just below the panels in Main.uiGroup, and
+    // addChrome puts an actor above the panels, so the strip would cover the
+    // menu. Move it below every panel, and below a menu that is already open.
+    // It stays above the windows, which are at the bottom of the group.
+    _lowerBelowMenus(actor) {
+        try {
+            let over = Main.panelManager.getPanels().concat(global.menuStack || [])
+                .map(x => x && x.actor);
+            // Children are listed bottom first, so this is the lowest of them.
+            let lowest = Main.uiGroup.get_children().find(c => over.includes(c));
+            if (lowest) Main.uiGroup.set_child_below_sibling(actor, lowest);
+        } catch(e) {
+            if (!stackingWarned) {
+                stackingWarned = true;
+                Utils.warn('Could not move the carousel below the panels, so it may cover menus: ' + e.message);
+            }
+        }
     }
 
     // Run fn after `ms` milliseconds (null: when idle), unless destroyed first.

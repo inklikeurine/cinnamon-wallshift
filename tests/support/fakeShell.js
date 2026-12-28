@@ -125,16 +125,39 @@ var Tooltips = {
     Tooltip: class { constructor(actor, text) { this.actor = actor; this.text = text; } set_text(t) { this.text = t; } },
 };
 
+// Main.uiGroup's children, bottom first. Cinnamon puts the windows at the
+// bottom, then the panels; addChrome adds on top.
+var uiGroup = {
+    children: [],
+    get_children() { return this.children.slice(); },
+    add(c) { this.children = this.children.filter(x => x !== c).concat([c]); },
+    remove(c) { this.children = this.children.filter(x => x !== c); },
+    set_child_below_sibling(c, sibling) {
+        if (!this.children.includes(c) || !this.children.includes(sibling)) throw new Error('not a child');
+        this.remove(c);
+        this.children.splice(this.children.indexOf(sibling), 0, c);
+    },
+};
+var windowGroup = { name: 'window_group' };
+uiGroup.add(windowGroup);
+
 var monitors = [{ x: 0, y: 0, width: 1920, height: 1080 }];
 var panels = [];             // see setScreen()
 var Main = {
+    uiGroup,
     layoutManager: {
         get monitors() { return monitors; },
         primaryIndex: 0,
-        addChrome(actor) { chrome.add(actor); },
-        removeChrome(actor) { if (!chrome.delete(actor)) throw new Error('removeChrome of an actor never added'); },
+        addChrome(actor) { chrome.add(actor); uiGroup.add(actor); },
+        removeChrome(actor) {
+            if (!chrome.delete(actor)) throw new Error('removeChrome of an actor never added');
+            uiGroup.remove(actor);
+        },
     },
-    panelManager: { getPanelsInMonitor: i => panels.filter(p => p.monitorIndex === i) },
+    panelManager: {
+        getPanels: () => panels,
+        getPanelsInMonitor: i => panels.filter(p => p.monitorIndex === i),
+    },
 };
 
 // A panel as Cinnamon's: position is its PanelLoc (0 top, 1 bottom, 2 left,
@@ -160,7 +183,9 @@ function makePanel({ monitor, position, thickness, hideable }) {
 // The monitors and the panels on them ([{ monitor, position, thickness, hideable }]).
 function setScreen(newMonitors, panelList) {
     monitors = newMonitors;
+    for (const p of panels) uiGroup.remove(p.actor);
     panels = (panelList || []).map(makePanel);
+    for (const p of panels) uiGroup.add(p.actor);
 }
 
 // Muffin's work area, in screen coordinates: the monitor less the struts, which
