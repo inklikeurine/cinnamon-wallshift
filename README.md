@@ -140,15 +140,17 @@ with an EXIF orientation tag (JPEG) are shown upright, in wallpapers and thumbna
   whenever another program changes the wallpaper).
 - **Removing Wallshift:** taking Wallshift off the panel, or deleting the panel
   it is on, turns Cinnamon's own slideshow back on, exactly where Wallshift
-  turned it off (the monitors on Cinnamon 6.8, the one switch on 6.6) and, on
-  6.8, back in the background mode you had (*mirror* or *spanned*). Nothing
-  else is changed: the pictures stay as they are, and Cinnamon picks the
-  slideshow's next picture itself. Where you had already turned the slideshow
-  back on yourself, there is nothing to do and it is left alone, and the
-  background mode then stays as Wallshift set it (one picture per monitor),
-  since you made your own per-monitor choice. Reloading or updating Wallshift
-  does not do any of this; nor does moving it or its panel, unplugging the
-  monitor its panel is on, or a Cinnamon restart or logout.
+  turned it off (the monitors on Cinnamon 6.8, the one switch on 6.6). On 6.8
+  the background mode you had (*mirror* or *spanned*) comes back too, but only if
+  Wallshift also turned a slideshow off when it took over; otherwise the
+  background stays at one picture per monitor. Nothing else is changed: the
+  pictures stay as they are, and Cinnamon picks the slideshow's next picture
+  itself. Where you had already turned the slideshow back on yourself, there is
+  nothing to do and it is left alone, and the background mode then stays as
+  Wallshift set it (one picture per monitor), since you made your own
+  per-monitor choice. Reloading or updating Wallshift does not do any of this;
+  nor does moving it or its panel, unplugging the monitor its panel is on, or a
+  Cinnamon restart or logout.
 - Network requests: none.
 - Wayland needs Cinnamon 6.8. A Cinnamon 6.6 Wayland session draws the
   wallpaper one monitor at a time, so the spanned wallpaper would not line up
