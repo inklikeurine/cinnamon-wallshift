@@ -3,6 +3,58 @@
 All notable changes to Wallshift are recorded here.
 Versions follow `metadata.json` (`version`).
 
+## [0.4.0] — 2026-12-27
+
+### Added
+- Cinnamon 6.8 (Linux Mint 27), on X11 and on Wayland. Each monitor gets its own
+  picture and scaling through Cinnamon's per-monitor wallpapers, and Wallshift
+  sets *System Settings → Backgrounds* to one picture per monitor. Cinnamon 6.6
+  still works, on X11 only.
+- Removing Wallshift (taking it off the panel, or deleting that panel) turns
+  Cinnamon's slideshow back on where Wallshift had turned it off. On Cinnamon
+  6.8 it then also brings back a mirrored or spanned background, if that is what
+  you had, unless you had since turned the slideshow on yourself. Reloading,
+  updating, logging out and unplugging a monitor don't count as removing it.
+
+### Changed
+- Wallshift and Cinnamon's own slideshow no longer run on the same monitor.
+  Wallshift turns the slideshow off on the monitors it rotates, and tells you
+  once. On Cinnamon 6.6 the slideshow has one switch for all monitors, so it
+  goes off on all of them.
+- If you turn Cinnamon's slideshow back on, Wallshift leaves it running, pauses
+  those monitors (on Cinnamon 6.6, all of them) and tells you. To go back to
+  Wallshift, turn *Pause Rotation* off for that monitor in the Wallshift menu.
+  In Sync mode with several monitors there is no such switch: turn Cinnamon's
+  slideshow off again instead.
+
+### Fixed
+- On Cinnamon 6.8 with several monitors, each monitor showed the middle of one
+  joined picture instead of its own picture.
+- After *Previous*, or stepping forward again through history, *Trash*,
+  *Favorite*, *Open in Image Viewer*, *Swap*, the menu and the carousel now go
+  by the picture on screen. Before, they went by the newest one, so *Trash*
+  could remove a picture you weren't looking at. A login or reload while you are
+  stepped back now keeps the pictures that were on screen.
+- On Cinnamon 6.6, *Previous* could turn a paused monitor black.
+- The carousel no longer opens on top of your panels, and the Wallshift menu,
+  the main menu and the calendar now open in front of it, not behind it.
+- Plugging in or unplugging a monitor is picked up at once. Before, Wallshift
+  could stay one change behind until *Refresh Monitors* or the timed re-check.
+- A monitor plugged in for the first time gets a picture right away, instead of
+  staying black until the next change.
+- Changing a setting or a monitor while Wallshift was still starting could stop
+  the timed changes, although *Pause Rotation* showed off.
+- If you paused one monitor and then disconnected the others, the menu had no way
+  to resume it. With one monitor, the *Pause Rotation* switch at the top now
+  shows that pause too, and turning it off ends it.
+
+### Updating
+- **0.4.0 is the last version for Cinnamon 6.6 (Linux Mint 22.3).** It works
+  there, on X11. Later versions will need Cinnamon 6.8 (Linux Mint 27) or newer.
+  If you are staying on Mint 22.3, you can keep using 0.4.0.
+- Log out and back in after updating, so the new version loads. Your settings,
+  history and favorites are kept.
+
 ## [0.3.0] — 2026-12-01
 
 ### Added
