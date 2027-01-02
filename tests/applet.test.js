@@ -27,7 +27,7 @@ function fakeApplet(opts) {
     const current = { 'DP-1': '/w/one.jpg', 'HDMI-1': '/w/two.jpg', 'DP-2': '/w/three.jpg' };
     const paused = new Set(opts.pausedMonitors || []);
     a._syncMode = !!opts.sync;
-    a._compositeInProgress = false;
+    a._changeInProgress = false;
     a._monitorsReady = true;
     a._historyPosition = 0;
     a._monitorConfig = { monitors: { 'DP-2': { enabled: false } } };
@@ -50,7 +50,7 @@ function fakeApplet(opts) {
     a._resetTimer = () => {};
     a._startTimer = () => { a.started = true; };
     a._stopTimer = () => { a.stopped = true; };
-    a._compose = (monitors, assignments, isNew, images) => { a.composed = { assignments, isNew, images }; };
+    a._applyImages = (monitors, assignments, isNew, images) => { a.composed = { assignments, isNew, images }; };
     a.menu = { close() {} };
     a._monitorSection = new FakeSection();
     a._prevItem = new FakeItem('icon', 'Previous Wallpaper');
@@ -202,7 +202,7 @@ T.run('middle-click pauses and resumes (P2)', () => {
     T.eq(a.started, true, 'timer restarted');
 });
 
-T.run('scroll: up = previous, down = next, ignored mid-composite (P2)', () => {
+T.run('scroll: up = previous, down = next, ignored mid-change (P2)', () => {
     const a = fakeApplet({});
     const calls = [];
     a._navigatePrevious = () => calls.push('prev');
@@ -210,7 +210,7 @@ T.run('scroll: up = previous, down = next, ignored mid-composite (P2)', () => {
     const ev = d => ({ get_scroll_direction: () => d });
     a._onPanelScroll(ev(FakeClutter.ScrollDirection.UP));
     a._onPanelScroll(ev(FakeClutter.ScrollDirection.DOWN));
-    a._compositeInProgress = true;
+    a._changeInProgress = true;
     a._onPanelScroll(ev(FakeClutter.ScrollDirection.DOWN));
     T.eq(calls, ['prev', 'next']);
 });
@@ -241,14 +241,13 @@ T.run('change notification lists only monitors whose image changed (X2)', () => 
     const a = fakeApplet({});
     a._showNotifications = true;
     a._destroyed = false;
-    a._compose = WallshiftApplet.prototype._compose;
-    a._compositor = { compose: (m, as, cb) => cb(null, '/out.jpg', 'spanned') };
-    a._applyWallpaper = () => {};
+    a._applyImages = WallshiftApplet.prototype._applyImages;
+    a._backgroundList = { apply: (m, as, cb) => cb(null) };
     a._updateTooltip = () => {};
     a._checkPending = () => {};
     notified.length = 0;
     const mons = MONS.slice(0, 2);
-    a._compose(mons, {}, true, { 'DP-1': '/w/new.jpg', 'HDMI-1': '/w/two.jpg' });
+    a._applyImages(mons, {}, true, { 'DP-1': '/w/new.jpg', 'HDMI-1': '/w/two.jpg' });
     T.eq(notified, [['Wallpaper changed', 'ACME 27Q: new.jpg']]);
 });
 
@@ -369,18 +368,18 @@ T.run('Actions.run: unknown ids, missing monitors and a removed applet are ignor
 
 // ── 0.2.3: rotation decisions come from modules/Rotation.js ────────────────────
 
-T.run('timer tick, swap and history steps still reach the compositor (0.2.3)', () => {
+T.run('timer tick, swap and history steps still reach the wallpaper (0.2.3)', () => {
     const a = fakeApplet({});
     const next = { 'DP-1': ['/w/p1.jpg'], 'HDMI-1': ['/w/p2.jpg'] };
     a._imagePools = new Map(Object.keys(next).map(k => [k, { next: () => next[k].shift() || null, getCount: () => 1 }]));
     a._changeWallpaper();
     T.eq(a.composed.images, { 'DP-1': '/w/p1.jpg', 'HDMI-1': '/w/p2.jpg' }, 'enabled monitors advance');
-    T.eq(a.composed.assignments['DP-2'].path, '/w/three.jpg', 'disabled DP-2 keeps its image in the composite');
+    T.eq(a.composed.assignments['DP-2'].path, '/w/three.jpg', 'disabled DP-2 keeps its image');
     a.composed = null;
-    a._compositeInProgress = true;
+    a._changeInProgress = true;
     a._changeWallpaper();
-    T.eq([a.composed, a._pendingChange], [null, true], 'mid-composite: queued, not composed');
-    a._compositeInProgress = false;
+    T.eq([a.composed, a._pendingChange], [null, true], 'mid-change: queued, not applied');
+    a._changeInProgress = false;
 
     a._swapImages();
     T.eq(a.composed.images, { 'DP-1': '/w/two.jpg', 'HDMI-1': '/w/three.jpg', 'DP-2': '/w/one.jpg' }, 'swap rotates left');

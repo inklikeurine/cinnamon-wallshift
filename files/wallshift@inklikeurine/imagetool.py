@@ -2,15 +2,10 @@
 """
 Wallshift imagetool.py — builds the applet's images with GdkPixbuf, the image
 library Cinnamon itself loads wallpapers with, so no extra package is needed.
-Run by Compositor.js and ThumbnailCache.js as a separate process, so decoding
+Run by ThumbnailCache.js as a separate process, so decoding
 and scaling large images never stalls the desktop.
 
 Usage:
-  /usr/bin/python3 imagetool.py compose JOB_JSON
-      JOB_JSON: {"width", "height", "output",
-                 "monitors": [{"path", "x", "y", "width", "height", "scaling"}]}
-      One black canvas the size of the whole desktop, with each monitor's image
-      scaled into its region. Scaling: zoom | fit | stretch | center | tile.
   /usr/bin/python3 imagetool.py thumb IMAGE WIDTH HEIGHT OUTPUT
       A WIDTH×HEIGHT fill-and-crop thumbnail.
   /usr/bin/python3 imagetool.py thumbs JOBS_JSON [--background]
@@ -128,46 +123,30 @@ def _new_canvas(w, h):
     return canvas
 
 
-def _place(canvas, img, rx, ry, rw, rh, ox, oy):
-    """Draw img with its top-left at (rx+ox, ry+oy), clipped to the region
-    (rx, ry, rw, rh) and the canvas. Transparent pixels show the black below."""
-    x0 = max(rx, rx + ox, 0)
-    y0 = max(ry, ry + oy, 0)
-    x1 = min(rx + rw, rx + ox + img.get_width(), canvas.get_width())
-    y1 = min(ry + rh, ry + oy + img.get_height(), canvas.get_height())
+def _place(canvas, img, ox, oy):
+    """Draw img with its top-left at (ox, oy), clipped to the canvas.
+    Transparent pixels show the black below."""
+    x0 = max(0, ox)
+    y0 = max(0, oy)
+    x1 = min(ox + img.get_width(), canvas.get_width())
+    y1 = min(oy + img.get_height(), canvas.get_height())
     if x1 <= x0 or y1 <= y0:
         return
-    img.composite(canvas, x0, y0, x1 - x0, y1 - y0, rx + ox, ry + oy,
+    img.composite(canvas, x0, y0, x1 - x0, y1 - y0, ox, oy,
                   1.0, 1.0, GdkPixbuf.InterpType.NEAREST, 255)
 
 
-def _draw(canvas, path, rx, ry, rw, rh, scaling):
-    """Scale one image, upright, into the region (rx, ry, rw, rh) of the canvas."""
+def _draw(canvas, path):
+    """Scale one image, upright, to fill the canvas, cropping the overflow."""
     orientation = _exif_orientation(path)
     turned = orientation in (5, 6, 7, 8)     # stored sideways: width and height swap
     iw, ih = _image_size(path)
     if turned:
         iw, ih = ih, iw                      # the size as shown
 
-    if scaling == 'tile':
-        img = _upright(GdkPixbuf.Pixbuf.new_from_file(path), orientation)
-        for ty in range(0, rh, ih):
-            for tx in range(0, rw, iw):
-                _place(canvas, img, rx, ry, rw, rh, tx, ty)
-        return
-
-    if scaling == 'center':
-        img = _upright(GdkPixbuf.Pixbuf.new_from_file(path), orientation)
-        _place(canvas, img, rx, ry, rw, rh, (rw - iw) // 2, (rh - ih) // 2)
-        return
-
-    if scaling == 'stretch':
-        sw, sh = rw, rh
-    else:
-        # zoom fills the region and crops the overflow; fit shows the whole
-        # image and leaves black bars.
-        s = max(rw / iw, rh / ih) if scaling == 'zoom' else min(rw / iw, rh / ih)
-        sw, sh = max(1, round(iw * s)), max(1, round(ih * s))
+    w, h = canvas.get_width(), canvas.get_height()
+    s = max(w / iw, h / ih)
+    sw, sh = max(1, round(iw * s)), max(1, round(ih * s))
     # Loading straight at the target size lets the JPEG decoder skip detail it
     # would throw away — much faster than decoding in full and then scaling.
     # A sideways photo is loaded at the swapped size, then turned.
@@ -181,7 +160,7 @@ def _draw(canvas, path, rx, ry, rw, rh, scaling):
         img = GdkPixbuf.Pixbuf.new_from_file(path).scale_simple(
             lw, lh, GdkPixbuf.InterpType.BILINEAR)
     img = _upright(img, orientation)
-    _place(canvas, img, rx, ry, rw, rh, (rw - sw) // 2, (rh - sh) // 2)
+    _place(canvas, img, (w - sw) // 2, (h - sh) // 2)
 
 
 def _save(canvas, output, quality):
@@ -197,17 +176,9 @@ def _save(canvas, output, quality):
         raise
 
 
-def compose(job):
-    canvas = _new_canvas(int(job['width']), int(job['height']))
-    for m in job['monitors']:
-        _draw(canvas, m['path'], int(m['x']), int(m['y']),
-              int(m['width']), int(m['height']), m.get('scaling', 'zoom'))
-    _save(canvas, job['output'], 95)
-
-
 def thumb(path, w, h, output):
     canvas = _new_canvas(w, h)
-    _draw(canvas, path, 0, 0, w, h, 'zoom')
+    _draw(canvas, path)
     _save(canvas, output, 85)
 
 
@@ -224,9 +195,7 @@ def thumbs(jobs):
 
 def main(argv):
     try:
-        if len(argv) == 3 and argv[1] == 'compose':
-            compose(json.loads(argv[2]))
-        elif len(argv) in (3, 4) and argv[1] == 'thumbs' and argv[3:] in ([], ['--background']):
+        if len(argv) in (3, 4) and argv[1] == 'thumbs' and argv[3:] in ([], ['--background']):
             if argv[3:]:
                 os.nice(BACKGROUND_NICENESS)
             thumbs(json.loads(argv[2]))

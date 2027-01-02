@@ -1,10 +1,10 @@
 #!/usr/bin/python3
-"""imagetool.py (0.2.1, replaces ImageMagick): every scaling mode checked by
-pixel colour, placement on a multi-monitor canvas, transparency over black,
-thumbnails, and the failure paths (non-zero exit, message on stderr, no
-half-written or clobbered output). Test images are made with GdkPixbuf, so
-the suite itself needs no ImageMagick either."""
-import json, os, subprocess, sys, tempfile
+"""imagetool.py (0.2.1, replaces ImageMagick): thumbnails checked by pixel
+colour (fill-and-crop, transparency over black, every format), and the failure
+paths (non-zero exit, message on stderr, no half-written or clobbered output).
+Test images are made with GdkPixbuf, so the suite itself needs no ImageMagick
+either, and no shipped file may run it."""
+import json, os, re, subprocess, sys, tempfile
 
 import gi
 gi.require_version('GdkPixbuf', '2.0')
@@ -45,14 +45,11 @@ def tool(*args):
     return subprocess.run(['/usr/bin/python3', TOOL] + [str(a) for a in args],
                           capture_output=True, text=True, timeout=60)
 
-def compose(width, height, monitors, out):
-    return tool('compose', json.dumps({'width': width, 'height': height, 'output': out, 'monitors': monitors}))
-
-def one(src, scaling, w=100, h=100):
-    """Compose src into a single w×h region at the canvas origin; return the output path."""
-    out = os.path.join(tmp, 'one-%s.jpg' % scaling)
-    r = compose(w, h, [dict(path=src, x=0, y=0, width=w, height=h, scaling=scaling)], out)
-    check(r.returncode == 0, '%s: exit 0 (%s)' % (scaling, r.stderr.strip()))
+def one(src, name, w=100, h=100):
+    """A w×h thumbnail of src; return the output path."""
+    out = os.path.join(tmp, 'one-%s.jpg' % name)
+    r = tool('thumb', src, w, h, out)
+    check(r.returncode == 0, '%s: exit 0 (%s)' % (name, r.stderr.strip()))
     return out
 
 def parts():
@@ -61,53 +58,19 @@ def parts():
 # 200×100, left half red, right half blue.
 wide = make('wide.png', 200, 100, [(0, 0, 200, 100, RED), (100, 0, 100, 100, BLUE)])
 
-print('scaling modes (200×100 red|blue source into a 100×100 region)')
+print('fill-and-crop (200×100 red|blue source into a 100×100 thumbnail)')
 o = one(wide, 'zoom')
-check(near(px(o, 25, 50), RED) and near(px(o, 75, 50), BLUE), 'zoom: fills the region, centre kept')
-check(near(px(o, 25, 2), RED) and near(px(o, 75, 97), BLUE), 'zoom: no black bar top or bottom')
-check(near(px(o, 2, 50), RED), 'zoom: sides cropped (left edge is red, not black)')
-
-o = one(wide, 'fit')
-check(near(px(o, 50, 10), BLACK) and near(px(o, 50, 90), BLACK), 'fit: black bars top and bottom')
-check(near(px(o, 25, 50), RED) and near(px(o, 75, 50), BLUE), 'fit: whole image visible between the bars')
-
-o = one(wide, 'stretch')
-check(near(px(o, 10, 5), RED) and near(px(o, 90, 95), BLUE), 'stretch: corners filled, no bars')
-check(near(px(o, 40, 50), RED) and near(px(o, 60, 50), BLUE), 'stretch: split stays at the middle')
-
-small = make('small.png', 40, 20, [(0, 0, 40, 20, GREEN)])
-o = one(small, 'center')
-check(near(px(o, 50, 50), GREEN), 'center: small image in the middle, unscaled')
-check(near(px(o, 25, 50), BLACK) and near(px(o, 50, 30), BLACK), 'center: black around it (40×20 not enlarged)')
-o = one(wide, 'center')
-check(near(px(o, 25, 50), RED) and near(px(o, 75, 50), BLUE) and near(px(o, 2, 2), RED),
-      'center: larger image cropped around its middle')
-
-tile = make('tile.png', 40, 40, [(0, 0, 40, 40, RED), (0, 0, 10, 10, GREEN)])
-o = one(tile, 'tile')
-check(all(near(px(o, x, y), GREEN) for x, y in [(5, 5), (45, 5), (85, 5), (5, 45), (45, 85)]),
-      'tile: marker repeats every 40 px from the top-left')
-check(all(near(px(o, x, y), RED) for x, y in [(25, 25), (65, 25), (25, 65)]), 'tile: rest of each tile intact')
-
-print('canvas placement (two regions, second one lower)')
-out = os.path.join(tmp, 'canvas.jpg')
-r = compose(300, 160, [dict(path=make('r.png', 64, 36, [(0, 0, 64, 36, RED)]), x=0, y=0, width=160, height=90, scaling='zoom'),
-                       dict(path=make('b.png', 30, 40, [(0, 0, 30, 40, BLUE)]), x=160, y=40, width=140, height=120, scaling='zoom')], out)
-check(r.returncode == 0, 'exit 0')
-pb = GdkPixbuf.Pixbuf.new_from_file(out)
-check((pb.get_width(), pb.get_height()) == (300, 160), 'canvas is the size given')
-check(GdkPixbuf.Pixbuf.get_file_info(out)[0].get_name() == 'jpeg', 'output is a JPEG')
-check(near(px(out, 80, 45), RED) and near(px(out, 230, 100), BLUE), 'each image lands in its own region')
-check(near(px(out, 230, 20), BLACK), 'above the lower region: black')
-check(near(px(out, 80, 130), BLACK), 'below the shorter region: black')
-check(near(px(out, 158, 45), RED) and near(px(out, 162, 100), BLUE), 'regions meet without a gap or overlap')
+check(near(px(o, 25, 50), RED) and near(px(o, 75, 50), BLUE), 'fills the thumbnail, centre kept')
+check(near(px(o, 25, 2), RED) and near(px(o, 75, 97), BLUE), 'no black bar top or bottom')
+check(near(px(o, 2, 50), RED), 'sides cropped (left edge is red, not black)')
+check(GdkPixbuf.Pixbuf.get_file_info(o)[0].get_name() == 'jpeg', 'output is a JPEG')
 
 print('transparency')
 clear = make('clear.png', 50, 50, [(0, 0, 50, 50, (255, 255, 255, 0))], alpha=True)
-o = one(clear, 'zoom')
+o = one(clear, 'clear')
 check(near(px(o, 50, 50), BLACK), 'fully transparent pixels show black (ImageMagick showed white)')
 half = make('half.png', 50, 50, [(0, 0, 50, 50, (255, 255, 255, 128))], alpha=True)
-o = one(half, 'fit')
+o = one(half, 'half')
 check(near(px(o, 50, 50), (128, 128, 128), 20), 'half-transparent white over black is mid-grey')
 
 print('formats')
@@ -117,16 +80,16 @@ for fmt, ext in [('jpeg', 'jpg'), ('bmp', 'bmp'), ('webp', 'webp')]:
     except Exception as e:
         print('  skip %s: no GdkPixbuf saver on this machine (%s)' % (fmt, e))
         continue
-    o = one(p, 'zoom')
+    o = one(p, fmt)
     check(near(px(o, 50, 50), BLUE), '%s source' % fmt)
 
 print('animated GIF over 64 KiB (GdkPixbuf 2.42 refuses a scaled load of it)')
 gif = os.path.join(sys.argv[2], 'fixtures', 'animated-over-64k.gif')
-for scaling in ('zoom', 'fit', 'stretch', 'center', 'tile'):
-    o = one(gif, scaling)
-    check(GdkPixbuf.Pixbuf.get_file_info(o)[1:] == (100, 100), 'gif %s: composite written' % scaling)
-r = tool('thumb', gif, 250, 140, os.path.join(tmp, 'gif-thumb.jpg'))
-check(r.returncode == 0, 'gif thumb: exit 0 (%s)' % r.stderr.strip())
+for w, h in ((100, 100), (250, 140), (140, 250)):
+    o = one(gif, 'gif-%dx%d' % (w, h), w, h)
+    check(GdkPixbuf.Pixbuf.get_file_info(o)[1:] == (w, h), 'gif: %d×%d thumbnail written' % (w, h))
+r = tool('thumbs', json.dumps([[gif, 250, 140, os.path.join(tmp, 'gif-batch.jpg')]]))
+check(r.returncode == 0 and json.loads(r.stdout)['ok'] is True, 'gif in a batch: ok (%s)' % r.stdout.strip())
 
 print('thumbnails')
 t = os.path.join(tmp, 'thumb.jpg')
@@ -140,22 +103,29 @@ check(pb is not None and (pb.get_width(), pb.get_height()) == (140, 250), 'portr
 
 print('failures')
 out = os.path.join(tmp, 'keep.jpg')
-compose(100, 100, [dict(path=wide, x=0, y=0, width=100, height=100, scaling='zoom')], out)
+tool('thumb', wide, 100, 100, out)
 before = os.stat(out).st_mtime_ns
 junk = os.path.join(tmp, 'junk.jpg'); open(junk, 'w').write('not an image')
 for name, src in [('missing file', os.path.join(tmp, 'nope.jpg')), ('not an image', junk)]:
-    r = compose(100, 100, [dict(path=src, x=0, y=0, width=100, height=100, scaling='zoom')], out)
+    r = tool('thumb', src, 100, 100, out)
     check(r.returncode == 1 and 'not a readable image' in r.stderr, '%s: exit 1 with a message' % name)
     r = tool('thumb', src, 250, 140, os.path.join(tmp, 'bad-thumb.jpg'))
     check(r.returncode == 1 and not os.path.exists(os.path.join(tmp, 'bad-thumb.jpg')), '%s: thumb fails, writes nothing' % name)
 check(os.stat(out).st_mtime_ns == before, 'existing output left alone on failure')
 # A missing folder rather than a read-only one: root (or a user namespace) writes through 0555.
-r = compose(100, 100, [dict(path=wide, x=0, y=0, width=100, height=100, scaling='zoom')],
-            os.path.join(tmp, 'gone', 'out.jpg'))
+r = tool('thumb', wide, 100, 100, os.path.join(tmp, 'gone', 'out.jpg'))
 check(r.returncode == 1 and r.stderr.strip() != '', 'unwritable output path: exit 1 with a message')
 check(parts() == [] and not os.path.exists(os.path.join(tmp, 'gone')), 'no .part files left behind')
-check(tool('compose', '{bad json').returncode == 1, 'malformed job: exit 1')
+# The .part file is written, then cannot be renamed into place (a folder is in the way).
+taken = os.path.join(tmp, 'taken.jpg'); os.mkdir(taken)
+r = tool('thumb', wide, 100, 100, taken)
+check(r.returncode == 1 and parts() == [], 'rename fails after writing: exit 1, the .part file is removed')
+r = tool('thumbs', json.dumps([[wide, 100, 100, taken]]))
+check(r.returncode == 0 and json.loads(r.stdout)['ok'] is False and parts() == [], 'same in a batch')
 check(tool().returncode == 2 and tool('thumb', wide).returncode == 2, 'wrong arguments: usage, exit 2')
+r = tool('compose', json.dumps({'width': 10, 'height': 10, 'output': os.path.join(tmp, 'c.jpg'), 'monitors': []}))
+check(r.returncode == 2 and not os.path.exists(os.path.join(tmp, 'c.jpg')),
+      'there is no compose command: only thumbnails are made')
 
 print('batch thumbnails (0.2.3)')
 jobs = [[wide, 250, 140, os.path.join(tmp, 'b1.jpg')],
@@ -178,6 +148,14 @@ check(os.access(TOOL, os.X_OK), 'imagetool.py is executable')
 check(open(TOOL).readline().strip() == '#!/usr/bin/python3', 'shebang is /usr/bin/python3')
 src = open(TOOL).read()
 check('subprocess' not in src and 'magick' not in src.lower(), 'runs nothing else, mentions no ImageMagick')
+hits = []
+for folder, _dirs, files in os.walk(APPLET):
+    for f in files:
+        if f.endswith(('.js', '.py')):
+            text = open(os.path.join(folder, f), encoding='utf-8').read()
+            if re.search(r'''['"](convert|identify|magick|mogrify|composite)['"]''', text) or 'imagemagick' in text.lower():
+                hits.append(os.path.relpath(os.path.join(folder, f), APPLET))
+check(hits == [], 'no shipped file runs or mentions ImageMagick: %r' % hits)
 
 print(('PASSED' if fails == 0 else 'FAILED') + f' ({fails} failures)')
 sys.exit(1 if fails else 0)

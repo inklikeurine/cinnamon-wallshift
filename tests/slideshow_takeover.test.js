@@ -286,7 +286,7 @@ T.run('a change names the monitors Wallshift rotates to the wallpaper list (Q7)'
     const a = fakeApplet({ paused: ['HDMI-1'] });
     let managed = null;
     a._backgroundList = { apply: (m, as, cb, mg) => { managed = mg; } };
-    a._compose(AMONS, {}, false, null);
+    a._applyImages(AMONS, {}, false, null);
     T.eq(managed, ['DP-1']);
 });
 
@@ -341,10 +341,10 @@ T.run('resuming a monitor whose slideshow is on changes its picture, which turns
 T.run('a monitor resumed while a change is being made is handled when that change is done (Q7)', () => {
     const a = fakeApplet({});
     a._backgroundList = { hasSlideshow: () => true };
-    a._compositeInProgress = true;
+    a._changeInProgress = true;
     a._onMonitorResumed('HDMI-1');
     T.eq(a.changed, undefined, 'not dropped, not started in the middle of the other');
-    a._compositeInProgress = false;
+    a._changeInProgress = false;
     a._checkPending();
     T.eq(a.changed, ['HDMI-1'], 'done afterwards');
     a._checkPending();
@@ -354,10 +354,10 @@ T.run('a monitor resumed while a change is being made is handled when that chang
 T.run('a monitor paused again before the change it waited for is done is left alone (Q7)', () => {
     const a = fakeApplet({});
     a._backgroundList = { hasSlideshow: () => true };
-    a._compositeInProgress = true;
+    a._changeInProgress = true;
     a._onMonitorResumed('HDMI-1');
     a._stateManager.setMonitorPaused('HDMI-1', true);       // paused again meanwhile
-    a._compositeInProgress = false;
+    a._changeInProgress = false;
     a._checkPending();
     T.eq(a.changed, undefined, 'no picture chosen for it');
 });

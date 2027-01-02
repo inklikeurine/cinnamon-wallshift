@@ -4,9 +4,8 @@
 // take a file that is not on screen.
 //
 // Driven through the applet's own pipeline with real files and the real
-// StateManager: the real BackgroundList with a stand-in for CinnamonBg (6.8), and
-// stand-ins for the compositor and the wallpaper key (6.6). `gio trash` is not run:
-// the file it would be given is noted.
+// StateManager: the real BackgroundList with a stand-in for CinnamonBg (6.8).
+// `gio trash` is not run: the file it would be given is noted.
 imports.searchPath.unshift(ARGV[1]);
 const T = imports.lib;
 imports.searchPath.unshift(ARGV[2] + '/support');
@@ -24,7 +23,6 @@ const MONS = [
     { name: 'DP-1',   displayName: 'ACME 27Q', primary: true },
     { name: 'HDMI-1', displayName: 'Contoso U32' },
 ];
-const BLACK = 'black';
 const base = path => path.split('/').pop();
 
 // Cinnamon 6.8's wallpaper list, loaded, independent mode.
@@ -43,13 +41,13 @@ function fakeBg() {
     return { Mode: { INDEPENDENT: 0, MIRROR: 1, SPANNED: 2 }, List: { new: () => list }, list };
 }
 
-// opts: legacy (6.6), dir (pictures and state of an earlier applet: a reload).
+// opts: dir (pictures and state of an earlier applet: a reload).
 function applet(opts = {}) {
     const a = Object.create(WallshiftApplet.prototype);
     a.dir = opts.dir || T.tmpDir('hist');
     a._destroyed = false;
     a._historyPosition = 0;
-    a._compositeInProgress = false;
+    a._changeInProgress = false;
     a._showNotifications = true;
     a._monitorConfig = { monitors: {} };
     a._monitorManager = { getMonitors: () => MONS };
@@ -72,22 +70,10 @@ function applet(opts = {}) {
             removePath() {},
         }];
     }));
-    const screen = {};
-    if (opts.legacy) {
-        a._backgroundList = null;
-        let composed = null;
-        a._compositor = { compose: (m, as, cb) => { composed = as; cb(null, '/composite.jpg', 'spanned'); } };
-        // The composite: a monitor nothing was given to is black.
-        a._applyWallpaper = () => {
-            for (let m of MONS) screen[m.name] = composed[m.name] ? base(composed[m.name].path) : BLACK;
-        };
-        a.screen = () => Object.assign({}, screen);
-    } else {
-        const Bg = fakeBg();
-        a._backgroundList = new BL.BackgroundList(Bg);
-        a.list = Bg.list;
-        a.screen = () => Object.fromEntries(Bg.list.items.map(i => [i.connector, base(i.picture_uri)]));
-    }
+    const Bg = fakeBg();
+    a._backgroundList = new BL.BackgroundList(Bg);
+    a.list = Bg.list;
+    a.screen = () => Object.fromEntries(Bg.list.items.map(i => [i.connector, base(i.picture_uri)]));
     return a;
 }
 
@@ -103,8 +89,8 @@ function showing(a, want, what) {
     T.eq(a.carousel, want, what + ': the carousel');
 }
 // Wallshift starts, then Next twice: a1 b1, a2 b2, a3 b3.
-function rotated(opts) {
-    const a = applet(opts);
+function rotated() {
+    const a = applet();
     a._changeWallpaper();
     a._navigateNext();
     a._navigateNext();
@@ -117,30 +103,28 @@ function trash(a, monitor) {
     return trashed.slice();
 }
 
-for (const [cinnamon, opts] of [['6.8', {}], ['6.6', { legacy: true }]]) {
-    T.run(cinnamon + ': after Previous, Trash takes the picture on screen', () => {
-        const a = rotated(opts);
-        a._navigatePrevious();
-        showing(a, both('a2.png', 'b2.png'), 'Previous');
-        T.eq(trash(a, 'DP-1'), ['a2.png'], 'the file Trash takes');
-        showing(a, both('a4.png', 'b2.png'), 'after Trash: only that monitor moved on');
-    });
+T.run('after Previous, Trash takes the picture on screen', () => {
+    const a = rotated();
+    a._navigatePrevious();
+    showing(a, both('a2.png', 'b2.png'), 'Previous');
+    T.eq(trash(a, 'DP-1'), ['a2.png'], 'the file Trash takes');
+    showing(a, both('a4.png', 'b2.png'), 'after Trash: only that monitor moved on');
+});
 
-    T.run(cinnamon + ': the record follows Previous and Next through history, adding nothing to it', () => {
-        const a = rotated(opts);
-        notified.length = 0;
-        a._navigatePrevious();
-        a._navigatePrevious();
-        showing(a, both('a1.png', 'b1.png'), 'Previous twice');
-        a._navigateNext();
-        showing(a, both('a2.png', 'b2.png'), 'Next, still in the past');
-        T.eq([a._historyPosition, a._stateManager.getHistoryLength()], [1, 3], 'position and history');
-        a._navigateNext();
-        showing(a, both('a3.png', 'b3.png'), 'Next back to the newest');
-        T.eq([a._historyPosition, a._stateManager.getHistoryLength()], [0, 3]);
-        T.eq(notified, [], 'no "Wallpaper changed" for stepping through history');
-    });
-}
+T.run('the record follows Previous and Next through history, adding nothing to it', () => {
+    const a = rotated();
+    notified.length = 0;
+    a._navigatePrevious();
+    a._navigatePrevious();
+    showing(a, both('a1.png', 'b1.png'), 'Previous twice');
+    a._navigateNext();
+    showing(a, both('a2.png', 'b2.png'), 'Next, still in the past');
+    T.eq([a._historyPosition, a._stateManager.getHistoryLength()], [1, 3], 'position and history');
+    a._navigateNext();
+    showing(a, both('a3.png', 'b3.png'), 'Next back to the newest');
+    T.eq([a._historyPosition, a._stateManager.getHistoryLength()], [0, 3]);
+    T.eq(notified, [], 'no "Wallpaper changed" for stepping through history');
+});
 
 T.run('after Previous, Favorite and Swap act on the pictures on screen', () => {
     const a = rotated();
@@ -163,8 +147,8 @@ T.run('a change made while browsed back stays when Next returns to the newest pi
     showing(a, both('a4.png', 'b3.png'), 'Next: the other goes back to its newest');
 });
 
-T.run('a monitor whose history picture was deleted keeps its picture, on 6.6 too', () => {
-    const a = rotated({ legacy: true });
+T.run('a monitor whose history picture was deleted keeps its picture', () => {
+    const a = rotated();
     imports.gi.GLib.unlink(a.dir + '/b2.png');
     a._navigatePrevious();
     showing(a, both('a2.png', 'b3.png'), 'Previous');

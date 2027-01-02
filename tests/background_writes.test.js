@@ -1,17 +1,11 @@
 // Fewer and non-blocking writes per wallpaper change (0.3.0): state.json is
 // written in the background, one write at a time, bursts coalesced, and a
-// final synchronous write on removal is never overtaken by an older one; the
-// desktop background settings change in one transaction, and a key that
-// already has its value is not written again. GSettings runs in memory here.
-imports.gi.GLib.setenv('GSETTINGS_BACKEND', 'memory', true);   // before any Gio.Settings: never the real desktop
+// final synchronous write on removal is never overtaken by an older one.
 imports.searchPath.unshift(ARGV[1]);
 const T = imports.lib;
 const GLib = imports.gi.GLib;
-const Gio = imports.gi.Gio;
 const appletDir = ARGV[0];
-imports.searchPath.unshift(ARGV[2] + '/support');
-const L = imports.appletLoader;
-const { WallshiftApplet, require } = L.load(T, appletDir);
+const require = T.makeRequire(appletDir);
 const StateManager = require('./modules/StateManager').StateManager;
 
 function wait(ms) {
@@ -74,26 +68,6 @@ T.run('saveSync() on removal wins over a background write still running (0.3.0)'
     wait(500);
     T.eq(onDisk(dir).monitors['DP-1'].currentImage, '/w/new.jpg', 'the older write never wins');
     T.eq([sm._writing, sm._finalAgain], [null, false], 'all settled');
-});
-
-T.run('the background settings: one settings object, one transaction, unchanged keys left alone (0.3.0)', () => {
-    const a = Object.create(WallshiftApplet.prototype);
-    const watch = new Gio.Settings({ schema_id: 'org.cinnamon.desktop.background' });
-    const changed = [];
-    const id = watch.connect('changed', (_s, key) => changed.push(key));
-    a._applyWallpaper('/c/current_wallpaper_0.jpg', 'spanned');
-    wait(50);
-    T.eq(watch.get_string('picture-uri'), 'file:///c/current_wallpaper_0.jpg');
-    T.eq(watch.get_string('picture-options'), 'spanned');
-    const first = a._bgSettings;
-    T.ok(first instanceof Gio.Settings, 'kept for next time');
-    changed.length = 0;
-    a._applyWallpaper('/c/current_wallpaper_1.jpg', 'spanned');
-    wait(50);
-    T.eq(changed, ['picture-uri'], 'scaling unchanged: only the picture is written');
-    T.ok(a._bgSettings === first, 'the same settings object');
-    T.eq(a._bgSettings.get_has_unapplied(), false, 'nothing left unapplied');
-    watch.disconnect(id);
 });
 
 T.exit();

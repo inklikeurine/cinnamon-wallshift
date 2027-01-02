@@ -212,7 +212,7 @@ function changed(opts) {
     a._setupImagePools = done => done();
     a._restoreAssignments = () => ({ 'DP-1': { path: '/w/saved.jpg', scaling: 'zoom' } });
     a._changeWallpaper = () => { a.advanced = true; };
-    a._compose = (_m, assignments, isNew, images) => {
+    a._applyImages = (_m, assignments, isNew, images) => {
         a.composed = { paths: Object.keys(assignments).map(n => [n, assignments[n].path]), isNew, images };
     };
     a.onMonitorsChanged([{ name: 'DP-1' }, { name: 'HDMI-1' }]);

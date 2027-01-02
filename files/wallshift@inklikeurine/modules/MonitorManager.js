@@ -84,7 +84,7 @@ var MonitorManager = class MonitorManager {
         this._startPolling();   // restarts (or, when disabled, just stops) the timer
     }
 
-    // Force an immediate re-detection and recompose — used by the manual
+    // Force an immediate re-detection — used by the manual
     // "Refresh Monitors" actions. Always notifies the applet so the user sees
     // an effect even when the topology turns out to be unchanged.
     refresh() {
@@ -169,9 +169,9 @@ var MonitorManager = class MonitorManager {
     }
 
     // A stable string describing the current topology: connector, EDID name,
-    // geometry and primary flag of every monitor. Recomposing is only worth
+    // geometry and primary flag of every monitor. Setting the pictures again is only worth
     // doing when this changes, which keeps both the signal- and poll-driven
-    // paths free of redundant compositing work.
+    // paths free of redundant wallpaper changes.
     _topologySignature() {
         return this._monitors.map(m =>
             m.name + ':' + m.displayName + ':' +

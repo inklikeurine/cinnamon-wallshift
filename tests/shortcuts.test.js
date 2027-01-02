@@ -66,7 +66,7 @@ function fakeApplet() {
     a._uuid = null;
     a._shortcutsRegistered = false;
     a._monitorsReady = true;
-    a._compositeInProgress = false;
+    a._changeInProgress = false;
     a._syncMode = false;
     a._monitorConfig = { monitors: { 'HDMI-1': { enabled: false } } };
     a._monitorManager = { getMonitors: () => MONS };
@@ -167,7 +167,7 @@ T.run('on_applet_removed_from_panel() unregisters the shortcuts (#4)', () => {
     T.ok(body.includes('this._unregisterShortcuts()'), 'removal calls _unregisterShortcuts()');
 });
 
-T.run('a shortcut runs its named action; Next / Previous / Swap wait out a composite (#4)', () => {
+T.run('a shortcut runs its named action; Next / Previous / Swap wait out a change (#4)', () => {
     km.bound.clear();
     const a = fakeApplet();
     a._uuid = 'wallshift@inklikeurine';
@@ -179,11 +179,11 @@ T.run('a shortcut runs its named action; Next / Previous / Swap wait out a compo
     fire(a, 'shortcut-swap');
     T.eq(a.ran, [['next'], ['previous'], ['pause'], ['swap']]);
     a.ran = [];
-    a._compositeInProgress = true;
+    a._changeInProgress = true;
     fire(a, 'shortcut-next'); fire(a, 'shortcut-previous'); fire(a, 'shortcut-swap');
     fire(a, 'shortcut-pause');
-    T.eq(a.ran, [['pause']], 'mid-composite only Pause runs (a held key cannot pile up composites)');
-    a._compositeInProgress = false;
+    T.eq(a.ran, [['pause']], 'mid-change only Pause runs (a held key cannot pile up changes)');
+    a._changeInProgress = false;
     a._monitorsReady = false;
     a.ran = [];
     fire(a, 'shortcut-next');

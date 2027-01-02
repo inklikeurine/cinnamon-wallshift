@@ -39,11 +39,9 @@ T.run('per-monitor settings resolve the same as in the settings window', () => {
     }
 });
 
-T.run('MonitorConfig knows the same scaling modes as the Compositor', () => {
-    const src = T.readFile(ARGV[0] + '/modules/Compositor.js');
-    const block = src.slice(src.indexOf('SCALING_TO_PICTURE_OPTIONS = {'), src.indexOf('};', src.indexOf('SCALING_TO_PICTURE_OPTIONS = {')));
-    const keys = [...block.matchAll(/'([a-z]+)':/g)].map(m => m[1]);
-    T.eq(MC.SCALING_MODES, keys);
+T.run('MonitorConfig knows the same scaling modes as the wallpaper list', () => {
+    const { PICTURE_OPTIONS } = require('./modules/BackgroundList');
+    T.eq(MC.SCALING_MODES, Object.keys(PICTURE_OPTIONS));
 });
 
 T.exit();

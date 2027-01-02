@@ -19,7 +19,7 @@ T.run('modules export their classes through Cinnamon-style require()', () => {
     T.eq(typeof Utils.spawnAsync, 'function', 'Utils.spawnAsync');
     T.eq(typeof require('./modules/ImagePool').ImagePool, 'function', 'ImagePool');
     T.eq(typeof require('./modules/StateManager').StateManager, 'function', 'StateManager');
-    T.eq(typeof require('./modules/Compositor').Compositor, 'function', 'Compositor');
+    T.eq(typeof require('./modules/BackgroundList').BackgroundList, 'function', 'BackgroundList');
     T.eq(typeof require('./modules/ThumbnailCache').ThumbnailCache, 'function', 'ThumbnailCache');
     T.eq(typeof require('./modules/CarouselLayout').layout, 'function', 'CarouselLayout.layout');
     T.eq(typeof require('./modules/ThemeColors').paletteFrom, 'function', 'ThemeColors.paletteFrom');

@@ -26,7 +26,6 @@ const StateManager    = require('./modules/StateManager').StateManager;
 const MonitorManager  = require('./modules/MonitorManager').MonitorManager;
 const ImagePoolModule = require('./modules/ImagePool');
 const ImagePool       = ImagePoolModule.ImagePool;
-const Compositor      = require('./modules/Compositor').Compositor;
 const BackgroundListModule = require('./modules/BackgroundList');
 const Slideshow       = require('./modules/Slideshow');
 const FolderWatcher   = require('./modules/FolderWatcher').FolderWatcher;
@@ -92,7 +91,7 @@ class WallshiftApplet extends Applet.IconApplet {
         this._timerId              = null;
         this._timerStartedAt       = 0;      // GLib monotonic µs when the timer was armed
         this._timerInterval        = 0;      // seconds
-        this._compositeInProgress  = false;
+        this._changeInProgress     = false;
         this._pendingChange        = false;
         this._historyPosition      = 0;
         this._latestImages         = {};   // the newest picture per monitor, for Next after Previous
@@ -110,7 +109,6 @@ class WallshiftApplet extends Applet.IconApplet {
 
         // ── Directories ────────────────────────────────────────────────────────
         this._stateDir = GLib.get_home_dir() + '/.local/share/wallshift';
-        this._cacheDir = this._stateDir + '/cache';     // the composite the desktop shows
         // Thumbnails can be made again, so they live in ~/.cache (0.3.0).
         this._thumbBase = GLib.get_user_cache_dir() + '/wallshift';
 
@@ -135,7 +133,6 @@ class WallshiftApplet extends Applet.IconApplet {
         this._updatePanelIcon();   // rotation may have been paused before a reload
 
         let toolPath = metadata.path + '/imagetool.py';
-        this._compositor = new Compositor(this._cacheDir, toolPath);
         // Each monitor gets its own image through Cinnamon's wallpaper library.
         let bgLibrary = BackgroundListModule.findLibrary();
         this._backgroundList = bgLibrary ? new BackgroundListModule.BackgroundList(bgLibrary) : null;
@@ -253,7 +250,7 @@ class WallshiftApplet extends Applet.IconApplet {
 
     _onShortcut(s) {
         if (this._destroyed || !this._monitorsReady || !this._monitorManager) return;
-        if (s.composes && this._compositeInProgress) return;   // as panel scroll: no pile-up
+        if (s.composes && this._changeInProgress) return;   // as panel scroll: no pile-up
         if (s.monitor !== 'pointer') { this._runAction(s.action); return; }
         let mon = this._monitorUnderPointer();
         if (!mon) return;
@@ -339,7 +336,7 @@ class WallshiftApplet extends Applet.IconApplet {
         this._loadMonitorConfig();
 
         // A manual "Refresh Monitors" from the settings dialog: re-detect the
-        // topology and recompose the saved images, without advancing wallpapers.
+        // topology and set the saved images again, without advancing wallpapers.
         let token = this._monitorConfig.refreshToken || 0;
         if (token !== this._lastRefreshToken) {
             this._lastRefreshToken = token;
@@ -355,7 +352,7 @@ class WallshiftApplet extends Applet.IconApplet {
     }
 
     // Manual monitor refresh (panel menu + settings dialog). Re-detects the
-    // current topology and recomposes immediately.
+    // current topology and sets the pictures again immediately.
     _refreshMonitors() {
         if (this._monitorManager) this._monitorManager.refresh();
     }
@@ -634,7 +631,7 @@ class WallshiftApplet extends Applet.IconApplet {
     // ── Rotation decisions (modules/Rotation.js) ───────────────────────────────
     //
     // Which image goes where is decided in Rotation.js from this view of the
-    // applet's state; the methods below act on the answer (compose, apply, save).
+    // applet's state; the methods below act on the answer (set the pictures, save).
 
     _rotationView() {
         return {
@@ -660,7 +657,7 @@ class WallshiftApplet extends Applet.IconApplet {
         let assignments = this._restoreAssignments(monitors);
 
         if (Object.keys(assignments).length > 0) {
-            this._compose(monitors, assignments, false, null);
+            this._applyImages(monitors, assignments, false, null);
         } else {
             this._changeWallpaper();
         }
@@ -670,7 +667,7 @@ class WallshiftApplet extends Applet.IconApplet {
 
     // Advance all eligible monitors (timer-driven or explicit "Next Wallpaper").
     _changeWallpaper() {
-        if (this._compositeInProgress) {
+        if (this._changeInProgress) {
             this._pendingChange = true;
             return;
         }
@@ -680,17 +677,17 @@ class WallshiftApplet extends Applet.IconApplet {
         if (plan.skip === 'sync-empty') Utils.warn('Sync pool is empty — skipping change');
         if (plan.skip === 'no-images')  Utils.warn('No images available on any eligible monitor');
         if (plan.skip) return;
-        this._compose(monitors, plan.assignments, true, plan.monitorImages);
+        this._applyImages(monitors, plan.assignments, true, plan.monitorImages);
     }
 
     // Apply a specific image to one monitor, leaving all others at their current image.
     // In Sync mode every enabled monitor shows the same image, so the image goes to
     // all of them (a carousel click is the only caller that reaches here in Sync mode).
     _applyImageToMonitor(monitorName, path) {
-        if (this._compositeInProgress) return;
+        if (this._changeInProgress) return;
         let monitors = this._monitorManager.getMonitors();
         let plan = Rotation.applyImage(this._rotationView(), monitors, monitorName, path, !!this._syncMode);
-        this._compose(monitors, plan.assignments, true, plan.monitorImages);
+        this._applyImages(monitors, plan.assignments, true, plan.monitorImages);
         this._resetTimer();
     }
 
@@ -725,35 +722,22 @@ class WallshiftApplet extends Applet.IconApplet {
     }
 
     // Core async pipeline: set the wallpaper → save state → notify.
-    // Each monitor's own image (BackgroundList.js); without that list, one
-    // composite across every monitor (Compositor.js).
-    _compose(monitors, assignments, isNewChange, monitorImages) {
-        this._compositeInProgress = true;
-
-        if (this._backgroundList) {
-            this._backgroundList.apply(monitors, assignments, err => {
-                this._compositeInProgress = false;
-                if (this._destroyed) return;
-                if (err) Utils.error('Setting the wallpaper failed: ' + err.message);
-                else     this._wallpaperChanged(monitors, assignments, isNewChange, monitorImages);
-                this._checkPending();
-            }, this._managedNames(monitors));
+    // Each monitor gets its own image (BackgroundList.js).
+    _applyImages(monitors, assignments, isNewChange, monitorImages) {
+        if (!this._backgroundList) {     // no CinnamonBg: nothing to set pictures with
+            if (!this._noLibraryWarned)
+                Utils.warn('Cinnamon\'s wallpaper library is not available, so the wallpaper cannot be set');
+            this._noLibraryWarned = true;
             return;
         }
-
-        this._compositor.compose(monitors, assignments, (err, outputPath, pictureOptions) => {
-            this._compositeInProgress = false;
-            if (this._destroyed) return;   // removed from the panel while compositing ran
-
-            if (err) {
-                Utils.error('Compositor failed: ' + err.message);
-            } else {
-                this._applyWallpaper(outputPath, pictureOptions);
-                this._wallpaperChanged(monitors, assignments, isNewChange, monitorImages);
-            }
-
+        this._changeInProgress = true;
+        this._backgroundList.apply(monitors, assignments, err => {
+            this._changeInProgress = false;
+            if (this._destroyed) return;   // removed from the panel meanwhile
+            if (err) Utils.error('Setting the wallpaper failed: ' + err.message);
+            else     this._wallpaperChanged(monitors, assignments, isNewChange, monitorImages);
             this._checkPending();
-        });
+        }, this._managedNames(monitors));
     }
 
     // ── Cinnamon's own slideshow (modules/Slideshow.js, Q7) ───────────────────────
@@ -870,7 +854,7 @@ class WallshiftApplet extends Applet.IconApplet {
     _onMonitorResumed(name) {
         if (this._destroyed || !this._getSlotConfig(name).enabled) return;
         if (this._stateManager.isMonitorPaused(name)) return;     // paused again meanwhile
-        if (this._compositeInProgress) {      // a change is being made: do this one after it
+        if (this._changeInProgress) {      // a change is being made: do this one after it
             (this._resumeQueue = this._resumeQueue || new Set()).add(name);
             return;
         }
@@ -927,28 +911,6 @@ class WallshiftApplet extends Applet.IconApplet {
         }
     }
 
-    // Point the desktop background at the new composite. Both keys change in one
-    // settings transaction, so the desktop reloads the background once; a key
-    // that already has its value (the scaling, nearly always) is not written,
-    // since every write is a write to disk by the settings service.
-    _applyWallpaper(imagePath, pictureOptions) {
-        try {
-            if (!this._bgSettings)
-                this._bgSettings = new Gio.Settings({schema_id: 'org.cinnamon.desktop.background'});
-            let bg  = this._bgSettings;
-            let uri = 'file://' + imagePath;
-            bg.delay();
-            try {
-                if (bg.get_string('picture-uri') !== uri)                bg.set_string('picture-uri', uri);
-                if (bg.get_string('picture-options') !== pictureOptions) bg.set_string('picture-options', pictureOptions);
-            } finally {
-                bg.apply();     // never left in delayed mode, or later changes would not reach the desktop
-            }
-        } catch(e) {
-            Utils.error('_applyWallpaper failed: ' + e.message);
-        }
-    }
-
     // ── Global history navigation ──────────────────────────────────────────────
 
     _navigatePrevious() {
@@ -979,7 +941,7 @@ class WallshiftApplet extends Applet.IconApplet {
         if (Object.keys(assignments).length === 0) return;
         // A monitor the entry has no picture for (or whose file has gone) keeps
         // its own.
-        this._compose(monitors,
+        this._applyImages(monitors,
             Object.assign(this._restoreAssignments(monitors), assignments), false, null);
     }
 
@@ -1108,7 +1070,7 @@ class WallshiftApplet extends Applet.IconApplet {
         let monitors = this._monitorManager.getMonitors();
         let plan = Rotation.swap(this._rotationView(), monitors);
         if (!plan) return;
-        this._compose(monitors, plan.assignments, true, plan.monitorImages);
+        this._applyImages(monitors, plan.assignments, true, plan.monitorImages);
         this._resetTimer();
     }
 
@@ -1145,7 +1107,7 @@ class WallshiftApplet extends Applet.IconApplet {
             // A monitor with no picture yet (plugged in for the first time) gets one now.
             let images = Rotation.addMissing(this._rotationView(), newMonitors, assignments,
                 { sync: !!this._syncMode, syncPool: this._syncPool, pools: this._imagePools });
-            this._compose(newMonitors, assignments, !!images, images);
+            this._applyImages(newMonitors, assignments, !!images, images);
         });
     }
 
@@ -1383,9 +1345,9 @@ class WallshiftApplet extends Applet.IconApplet {
     }
 
     // Scroll on the panel icon: up = previous, down = next. Ignored while a
-    // composite is being built, so a fast scroll cannot pile up compositing runs.
+    // change is being made, so a fast scroll cannot pile up changes.
     _onPanelScroll(event) {
-        if (this._compositeInProgress || !this._monitorsReady) return Clutter.EVENT_STOP;
+        if (this._changeInProgress || !this._monitorsReady) return Clutter.EVENT_STOP;
         let dir = event.get_scroll_direction();
         if (dir === Clutter.ScrollDirection.UP)        this._runAction('previous');
         else if (dir === Clutter.ScrollDirection.DOWN) this._runAction('next');
@@ -1409,7 +1371,7 @@ class WallshiftApplet extends Applet.IconApplet {
     // a destroy() method is never invoked. Everything created in the constructor
     // or later — timers, file monitor, monitors-changed signal, chrome actors,
     // settings bindings, the popup menu — is released here, and in-flight async
-    // work (compositing, folder scans, thumbnails) is told to drop its results.
+    // work (wallpaper changes, folder scans, thumbnails) is told to drop its results.
     on_applet_removed_from_panel(deleteConfig) {
         this._destroyed = true;
         this._poolGen++;                 // any folder scan still running is superseded
@@ -1429,7 +1391,6 @@ class WallshiftApplet extends Applet.IconApplet {
             this._monitorConfigMonitor.cancel();
             this._monitorConfigMonitor = null;
         }
-        this._bgSettings = null;         // no signals on it; just let it go
         if (this._removedForGood()) this._restoreSlideshow();   // before the list is let go
         if (this._backgroundList) {      // wallpaper list: signals, wait timer
             this._backgroundList.destroy();

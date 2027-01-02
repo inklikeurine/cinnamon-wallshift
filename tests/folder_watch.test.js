@@ -186,7 +186,7 @@ function fakeApplet() {
     a.carousel = 0;
     a._carouselManager = { updatePools: () => a.carousel++ };
     a.composed = 0;
-    a._compose = () => a.composed++;
+    a._applyImages = () => a.composed++;
     a._changeWallpaper = () => a.composed++;
     return a;
 }

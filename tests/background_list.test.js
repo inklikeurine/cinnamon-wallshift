@@ -1,6 +1,6 @@
 // Cinnamon wallpapers (0.4.0, Q6): each monitor gets its own original image and
 // fit through Cinnamon's wallpaper library (CinnamonBg), in its
-// one-entry-per-monitor mode; no composite is built.
+// one-entry-per-monitor mode.
 //
 // The library is replaced here by a stand-in that behaves as the real one did in
 // the Mint 27 VM: empty until Cinnamon reports the monitors, a mode switch that
@@ -11,7 +11,7 @@ const GLib = imports.gi.GLib;
 const appletDir = ARGV[0];
 imports.searchPath.unshift(ARGV[2] + '/support');
 const L = imports.appletLoader;
-const { WallshiftApplet, require } = L.load(T, appletDir);
+const { WallshiftApplet, src, require } = L.load(T, appletDir);
 const BL = require('./modules/BackgroundList');
 
 function wait(ms) {
@@ -228,8 +228,6 @@ function fakeApplet(backgroundList) {
     a._historyPosition = 0;
     a._showNotifications = false;
     a._backgroundList = backgroundList;
-    a._compositor = { compose: () => { a.composited = true; } };
-    a._applyWallpaper = () => { a.wroteOldKeys = true; };
     a._monitorConfig = { monitors: {} };
     a._stateManager = {
         isMonitorPaused: () => false,
@@ -244,29 +242,45 @@ function fakeApplet(backgroundList) {
     return a;
 }
 
-T.run('on Cinnamon 6.8 a wallpaper change goes through the per-monitor list, not the composite (Q6)', () => {
+T.run('on Cinnamon 6.8 a wallpaper change goes through the per-monitor list (Q6)', () => {
     const Bg = fakeBg(['DP-1', 'HDMI-1'], Mode.INDEPENDENT);
     const bl = new BL.BackgroundList(Bg);
     Bg.lists[0].load();
     const a = fakeApplet(bl);
-    a._compose(MONS, asgn('/w/a.jpg', '/w/b.jpg'), true, { 'DP-1': '/w/a.jpg', 'HDMI-1': '/w/b.jpg' });
-    T.ok(!a.composited, 'no composite built');
-    T.ok(!a.wroteOldKeys, 'the 6.6 wallpaper keys are not written (6.8 turns them into one shared picture)');
+    a._applyImages(MONS, asgn('/w/a.jpg', '/w/b.jpg'), true, { 'DP-1': '/w/a.jpg', 'HDMI-1': '/w/b.jpg' });
+    T.ok(!src.includes('org.cinnamon.desktop.background'),
+        'the applet does not write the desktop-wide wallpaper keys (6.8 turns them into one shared picture)');
     T.eq(shown(Bg.lists[0]).map(s => s[1]), ['file:///w/a.jpg', 'file:///w/b.jpg']);
     T.eq(a.current, { 'DP-1': '/w/a.jpg', 'HDMI-1': '/w/b.jpg' }, 'each monitor\'s image is remembered');
     T.eq(a.carousel, [['DP-1', '/w/a.jpg'], ['HDMI-1', '/w/b.jpg']], 'and the carousel told');
     T.ok(a.pushed, 'history recorded');
-    T.eq(a._compositeInProgress, false, 'ready for the next change');
+    T.eq(a._changeInProgress, false, 'ready for the next change');
     T.ok(a.checked, 'a change that waited meanwhile is run');
     bl.destroy();
 });
 
 T.run('on Cinnamon 6.8 a failed change is logged and the applet stays ready (Q6)', () => {
     const a = fakeApplet({ apply: (m, as, cb) => cb(new Error('boom')) });
-    a._compose(MONS, asgn('/w/a.jpg', null), true, { 'DP-1': '/w/a.jpg' });
+    a._applyImages(MONS, asgn('/w/a.jpg', null), true, { 'DP-1': '/w/a.jpg' });
     T.eq(a.current, {}, 'nothing remembered');
-    T.eq(a._compositeInProgress, false);
+    T.eq(a._changeInProgress, false);
     T.ok(a.checked);
+});
+
+T.run('without Cinnamon\'s wallpaper library a change warns once, and nothing is left in progress', () => {
+    const Utils = require('./modules/Utils');
+    const warn = Utils.warn, warnings = [];
+    Utils.warn = m => warnings.push(m);
+    const a = fakeApplet(null);
+    try {
+        a._applyImages(MONS, asgn('/w/a.jpg', null), true, { 'DP-1': '/w/a.jpg' });
+        a._applyImages(MONS, asgn('/w/b.jpg', null), true, { 'DP-1': '/w/b.jpg' });
+    } finally {
+        Utils.warn = warn;
+    }
+    T.eq(warnings.length, 1, 'one warning: ' + warnings);
+    T.ok(!a._changeInProgress, 'not stuck in progress');
+    T.eq([a.current, !!a.pushed], [{}, false], 'nothing remembered');
 });
 
 T.run('removing the applet releases the 6.8 wallpaper list (Q6)', () => {

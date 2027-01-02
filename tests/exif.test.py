@@ -1,6 +1,6 @@
 #!/usr/bin/python3
-"""Photos turned upright by their EXIF orientation (0.3.0, #7), in composites
-and thumbnails. The orientation is read from the JPEG's own segments without
+"""Photos turned upright by their EXIF orientation (0.3.0, #7), in
+thumbnails. The orientation is read from the JPEG's own segments without
 decoding it; the eight cases turn the image exactly as GdkPixbuf's
 apply_embedded_orientation does; a sideways photo is scaled by its upright
 size. Test photos are GdkPixbuf JPEGs with a made-up EXIF block spliced in."""
@@ -90,42 +90,66 @@ for o in range(1, 9):
 def run(*args):
     return subprocess.run(['/usr/bin/python3', TOOL] + list(args), capture_output=True, text=True)
 
-print('thumbnails come out upright')
-for o, top_right in ((1, 'blue'), (6, 'green'), (8, 'blue'), (3, 'red')):
+print('thumbnails come out upright: all eight orientations, single and in a batch')
+# The corners (top-left, top-right, bottom-left, bottom-right) of each upright
+# picture. The stored photo has green, blue, red, blue there.
+CORNERS = {1: ('green', 'blue', 'red', 'blue'), 2: ('blue', 'green', 'blue', 'red'),
+           3: ('blue', 'red', 'blue', 'green'), 4: ('red', 'blue', 'green', 'blue'),
+           5: ('green', 'red', 'blue', 'blue'), 6: ('red', 'green', 'blue', 'blue'),
+           7: ('blue', 'blue', 'red', 'green'), 8: ('blue', 'blue', 'green', 'red')}
+def corners(pb):
+    w, h = pb.get_width(), pb.get_height()
+    return tuple(colour(px(pb, x, y)) for x, y in ((5, 5), (w - 6, 5), (5, h - 6), (w - 6, h - 6)))
+jobs = []
+for o in range(1, 9):
+    w, h = (100, 200) if o >= 5 else (200, 100)    # the upright size: nothing is cropped
     out = os.path.join(tmp, f'thumb{o}.jpg')
-    r = run('thumb', os.path.join(tmp, f'o{o}.jpg'), '140', '250', out)
+    r = run('thumb', os.path.join(tmp, f'o{o}.jpg'), str(w), str(h), out)
     check(r.returncode == 0, f'{o}: made ({r.stderr.strip()})')
     pb = GdkPixbuf.Pixbuf.new_from_file(out)
-    check((pb.get_width(), pb.get_height()) == (140, 250), f'{o}: 140×250')
-    check(colour(px(pb, 130, 10)) == top_right, f'{o}: top-right corner {top_right}: {colour(px(pb, 130, 10))}')
-# 6 = turn clockwise: the photo's red left half becomes the top, its green corner the top right.
-pb = GdkPixbuf.Pixbuf.new_from_file(os.path.join(tmp, 'thumb6.jpg'))
-check(colour(px(pb, 70, 10)) == 'red' and colour(px(pb, 70, 240)) == 'blue', '6: red on top, blue at the bottom')
+    check((pb.get_width(), pb.get_height()) == (w, h), f'{o}: {w}×{h}')
+    check(corners(pb) == CORNERS[o], f'{o}: corners {CORNERS[o]}: {corners(pb)}')
+    jobs.append([os.path.join(tmp, f'o{o}.jpg'), w, h, os.path.join(tmp, f'batch{o}.jpg')])
+r = run('thumbs', json.dumps(jobs))
+check(r.returncode == 0 and [json.loads(l)['ok'] for l in r.stdout.splitlines()] == [True] * 8, 'batch: all made')
+for o, job in enumerate(jobs, 1):
+    pb = GdkPixbuf.Pixbuf.new_from_file(job[3])
+    check(corners(pb) == CORNERS[o], f'{o} in a batch: corners {corners(pb)}')
 
-print('composites: scaled by the upright size')
-def compose(path, w, h, scaling):
-    out = os.path.join(tmp, f'c-{scaling}-{os.path.basename(path)}')
-    job = {'width': w, 'height': h, 'output': out,
-           'monitors': [{'path': path, 'x': 0, 'y': 0, 'width': w, 'height': h, 'scaling': scaling}]}
-    r = run('compose', json.dumps(job))
-    check(r.returncode == 0, f'compose {scaling} ({r.stderr.strip()})')
-    return out
-# A 200×100 photo tagged 6 is 100×200 upright: fit into 1000×1000 gives 500×1000, bars left and right.
-fit = compose(os.path.join(tmp, 'o6.jpg'), 1000, 1000, 'fit')
-check(colour(px(fit, 100, 500)) == 'black' and colour(px(fit, 900, 500)) == 'black', 'fit: black bars at the sides')
-check(colour(px(fit, 500, 100)) == 'red' and colour(px(fit, 500, 900)) == 'blue', 'fit: red top, blue bottom')
-plain_fit = compose(os.path.join(tmp, 'none.jpg'), 1000, 1000, 'fit')
-check(colour(px(plain_fit, 500, 100)) == 'black', 'an untagged photo is unchanged (bars top and bottom)')
-zoom = compose(os.path.join(tmp, 'o8.jpg'), 400, 800, 'zoom')
-check(colour(px(zoom, 200, 50)) == 'blue' and colour(px(zoom, 200, 750)) == 'red', 'zoom, 8 (turned counter-clockwise): blue top')
-center = compose(os.path.join(tmp, 'o6.jpg'), 400, 400, 'center')
-check(colour(px(center, 200, 30)) == 'black' and colour(px(center, 200, 120)) == 'red'
-      and colour(px(center, 120, 200)) == 'black', 'center: a 100×200 upright photo in the middle')
-tile = compose(os.path.join(tmp, 'o6.jpg'), 300, 400, 'tile')
-check(colour(px(tile, 50, 20)) == 'red' and colour(px(tile, 150, 20)) == 'red' and colour(px(tile, 50, 220)) == 'red',
-      'tile: upright tiles, 100 wide and 200 high')
-stretch = compose(os.path.join(tmp, 'o6.jpg'), 600, 300, 'stretch')
-check(colour(px(stretch, 300, 30)) == 'red' and colour(px(stretch, 300, 270)) == 'blue', 'stretch: turned, then stretched')
+print('a sideways photo is scaled and cropped by its upright size')
+def thumb(name, w, h):
+    out = os.path.join(tmp, f'crop-{w}x{h}-{name}')
+    r = run('thumb', os.path.join(tmp, name), str(w), str(h), out)
+    check(r.returncode == 0, f'{name} {w}×{h} ({r.stderr.strip()})')
+    pb = GdkPixbuf.Pixbuf.new_from_file(out)
+    check((pb.get_width(), pb.get_height()) == (w, h), f'{name}: {w}×{h}')
+    return pb
+# 6 = turn clockwise: the photo's red left half becomes the top, its green corner the top right.
+pb = thumb('o6.jpg', 140, 250)
+check(colour(px(pb, 70, 10)) == 'red' and colour(px(pb, 70, 240)) == 'blue', '6: red on top, blue at the bottom')
+check(colour(px(pb, 130, 10)) == 'green', '6: green corner top right')
+# 100×200 upright into a landscape thumbnail: the middle is kept, top and bottom cut off.
+pb = thumb('o6.jpg', 200, 100)
+check(corners(pb) == ('red', 'red', 'blue', 'blue'), f'6 into 200×100: middle band, green cut off: {corners(pb)}')
+pb = thumb('o8.jpg', 400, 800)
+check(colour(px(pb, 200, 50)) == 'blue' and colour(px(pb, 200, 750)) == 'red', '8 (turned counter-clockwise): blue top')
+pb = thumb('none.jpg', 200, 100)
+check(corners(pb) == CORNERS[1], 'an untagged photo is unchanged')
+
+print('broken or odd EXIF: the thumbnail is still made, as stored')
+good = open(os.path.join(tmp, 'o6.jpg'), 'rb').read()
+def patched(name, old, new):
+    assert old in good, name
+    open(os.path.join(tmp, name), 'wb').write(good.replace(old, new, 1))
+    return name
+TAG = b'\x12\x01\x03\x00'          # tag 0x0112, type SHORT, Intel byte order
+for name in ('odd.jpg',                                                    # value 9
+             patched('order.jpg', b'Exif\0\0II', b'Exif\0\0XX'),            # unknown byte order
+             patched('ifd.jpg', b'II*\0\x08\0\0\0', b'II*\0\xff\xff\0\0'),     # IFD past the end
+             patched('type.jpg', TAG, b'\x12\x01\x04\x00')):                 # not a SHORT
+    check(it._exif_orientation(os.path.join(tmp, name)) == 1, f'{name}: read as 1')
+    pb = thumb(name, 200, 100)
+    check(corners(pb) == CORNERS[1], f'{name}: shown as stored: {corners(pb)}')
 
 print(('PASSED' if fails == 0 else 'FAILED') + f' ({fails} failures)')
 sys.exit(1 if fails else 0)

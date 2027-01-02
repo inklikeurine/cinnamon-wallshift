@@ -26,7 +26,8 @@ won't read the code can try it.
 | `files/wallshift@inklikeurine/applet.js` | The entry point: the panel icon, its menu and the rotation timer |
 | `modules/ImagePool.js` | Finds the images in each folder and decides which comes next |
 | `modules/MonitorManager.js` | Finds the monitors and their names |
-| `modules/Compositor.js`, `files/wallshift@inklikeurine/imagetool.py` | Builds the one wallpaper image that spans every monitor |
+| `modules/BackgroundList.js` | Gives each monitor its own picture through Cinnamon's wallpaper library |
+| `files/wallshift@inklikeurine/imagetool.py` | Makes the carousel's thumbnails |
 | `modules/CarouselManager.js`, `CarouselLayout.js`, `ThumbnailCache.js`, `ThemeColors.js` | The on-screen strip of upcoming wallpapers, and its thumbnails under `~/.cache/wallshift/` |
 | `modules/StateManager.js` | What Wallshift remembers between sessions, under `~/.local/share/wallshift/` |
 | `modules/Utils.js` | Small helpers used throughout |
@@ -187,7 +188,7 @@ acceptable to Cinnamon Spices:
   API.
 
 - **Wallshift is purely local.** It never downloads anything or uses the internet; the README promises this.
-- **Images are composited with GdkPixbuf in `imagetool.py`**, not with ImageMagick or any other outside program.
+- **Thumbnails are made with GdkPixbuf in `imagetool.py`**, not with ImageMagick or any other outside program.
 
 Don't change:
 

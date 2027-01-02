@@ -57,7 +57,7 @@ function fakeApplet(opts) {
     a.plug = m => { monitors = m; };
     a._destroyed = false;
     a._monitorsReady = true;
-    a._compositeInProgress = false;
+    a._changeInProgress = false;
     a._historyPosition = 0;
     a._syncMode = !!opts.sync;
     a._monitorConfig = { monitors: {} };

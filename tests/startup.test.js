@@ -45,7 +45,7 @@ function starting(opts) {
     a._schedulePrune = () => {};
     a._schedulePrecache = () => {};
     a._restoreAssignments = list => Object.fromEntries(list.map(m => [m.name, { path: '/w/saved.jpg' }]));
-    a._compose = (_m, _a, isNew) => log.push(isNew ? 'compose new' : 'compose saved');
+    a._applyImages = (_m, _a, isNew) => log.push(isNew ? 'compose new' : 'compose saved');
     a._changeWallpaper = () => log.push('change');
     a._startTimer = () => { log.push('timer'); };
     return a;

@@ -641,7 +641,7 @@ class _SettingsWindow:
 
     def _on_refresh_monitors(self, button):
         """The applet watches monitor-config.json: a new refreshToken makes it
-        re-detect monitors and recompose. The button confirms briefly."""
+        re-detect monitors and set the pictures again. The button confirms briefly."""
         self._mon_cfg["refreshToken"] = GLib.get_real_time()
         _save_monitor_config(self._mon_cfg)
         button.content_widget.set_sensitive(False)

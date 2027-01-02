@@ -10,8 +10,6 @@ Writes ../cinnamon-tools/out/wallshift@inklikeurine/bench-<label>.json and print
 Headless (always):
   - process launches for a pool setup: two monitors, independent, one folder
   - process launches + wall time for 24 carousel thumbnails on a cold cache
-  - wall time and peak memory of one 2-monitor composite (1920x1080 + 2560x1440,
-    4K sources) — the imagetool.py process alone
 --live (touches the running session only through org.Cinnamon.Eval):
   - Cinnamon RSS before / after 10 carousel open + close cycles on the first
     monitor. Changes no wallpaper, setting or history.
@@ -47,16 +45,6 @@ def make_images(d, n, w, h):
         pb.savev(p, "jpeg", ["quality"], ["90"])
         paths.append(p)
     return paths
-
-
-def composite(src_a, src_b, out):
-    job = {"width": 4480, "height": 1440, "output": out, "monitors": [
-        {"path": src_a, "x": 0, "y": 0, "width": 1920, "height": 1080, "scaling": "zoom"},
-        {"path": src_b, "x": 1920, "y": 0, "width": 2560, "height": 1440, "scaling": "zoom"}]}
-    t0 = time.monotonic()
-    p = subprocess.Popen(["/usr/bin/python3", str(APPLET / "imagetool.py"), "compose", json.dumps(job)])
-    _, status, ru = os.wait4(p.pid, 0)
-    return {"ok": status == 0, "ms": round((time.monotonic() - t0) * 1000), "peak_mb": round(ru.ru_maxrss / 1024, 1)}
 
 
 def cinnamon_eval(js):
@@ -109,8 +97,6 @@ def main():
                             imgs, str(THUMBS)], capture_output=True, text=True, timeout=180)
         line = [ln for ln in r.stdout.splitlines() if ln.startswith("{")]
         result.update(json.loads(line[-1]) if line else {"error": (r.stdout + r.stderr)[-2000:]})
-        big = make_images(tmp, 2, 3840, 2160)
-        result["composite"] = composite(big[0], big[1], os.path.join(tmp, "out.jpg"))
     result["live"] = live() if "--live" in sys.argv else {"ran": False, "reason": "not requested"}
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f"bench-{label}.json").write_text(json.dumps(result, indent=2) + "\n")

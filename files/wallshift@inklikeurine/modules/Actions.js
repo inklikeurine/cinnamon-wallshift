@@ -92,8 +92,8 @@ var ACTIONS = {
 //   action     the ACTIONS id it runs
 //   monitor    'pointer': a per-monitor command, run for the monitor under the
 //              mouse pointer (a key press has no monitor of its own)
-//   composes   the command builds a new wallpaper; ignored while one is being
-//              built, so a held-down key cannot pile up compositing runs
+//   composes   the command changes the wallpaper; ignored while one is being
+//              built, so a held-down key cannot pile up changes
 var SHORTCUTS = [
     { key: 'shortcut-next',     action: 'next',     composes: true },
     { key: 'shortcut-previous', action: 'previous', composes: true },

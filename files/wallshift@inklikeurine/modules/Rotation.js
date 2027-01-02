@@ -1,6 +1,6 @@
 // Rotation.js — which image goes on which monitor. Pure decisions, no I/O.
 //
-// applet.js asks; this module answers; applet.js then composes, applies and saves.
+// applet.js asks; this module answers; applet.js then sets the pictures and saves.
 // Every function takes a `view` of the applet's state:
 //   view.slot(name)     → { enabled, scaling, folder }   per-monitor config
 //   view.current(name)  → saved current image path, or null
@@ -8,7 +8,7 @@
 //   view.exists(path)   → true when the file is still there
 // and the list of connected monitors ([{ name, ... }]) it should consider.
 //
-// An "assignment" is { path, scaling } — what Compositor.compose() consumes.
+// An "assignment" is { path, scaling } — what BackgroundList.apply() consumes.
 // A "plan" is { assignments, monitorImages }: monitorImages holds the images
 // that count as this change (recorded as current + pushed to history);
 // assignments also holds images carried forward unchanged.
@@ -59,7 +59,7 @@ var fromHistory = function(view, monitors, entry) {
 };
 
 // Fill in every monitor missing from `assignments` with its saved image, so the
-// composite includes paused / disabled / unchanged monitors. When `monitorImages`
+// change includes paused / disabled / unchanged monitors. When `monitorImages`
 // is passed, carried-forward paths are recorded there too. Mutates both.
 var carryForward = function(view, monitors, assignments, monitorImages) {
     for (let mon of monitors) {
@@ -103,7 +103,7 @@ var advance = function(view, monitors, opts) {
                 monitorImages[mon.name] = path;
             }
         }
-        // Paused / disabled monitors keep their image in the composite, but it is
+        // Paused / disabled monitors keep their image, and it is
         // not recorded as a new change.
         carryForward(view, monitors, assignments);
     }

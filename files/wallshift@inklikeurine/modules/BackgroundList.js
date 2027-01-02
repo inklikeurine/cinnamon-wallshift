@@ -3,7 +3,7 @@
 // Cinnamon 6.8 draws wallpapers itself, one picture per monitor, through its
 // CinnamonBg library (the same one its Backgrounds settings use). Wallshift puts
 // that library in its "independent" mode, one entry per monitor, and gives each
-// monitor's entry the original image file and its fit. No composite is built.
+// monitor's entry the original image file and its fit.
 //
 // The list loads asynchronously: it is empty until Cinnamon reports the monitors,
 // about a second after it is made, and switching the mode rebuilds it, again
