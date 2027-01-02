@@ -47,8 +47,17 @@ T.run('no shipped file uses the GJS importer for local modules', () => {
         const src  = T.readFile(appletDir + '/' + f);
         const code = src.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:\\])\/\/[^\n]*/g, '$1');   // comments out
         T.ok(!/\bimports\.searchPath\b/.test(code), f + ': no imports.searchPath');
-        T.ok(!/\bimports\.modules\b/.test(code), f + ': no imports.modules');
+        T.ok(!/(?<!Me\.)\bimports\.modules\b/.test(code), f + ': no imports.modules');
         T.ok(src.endsWith('\n'), f + ': ends with a newline (the loader appends code after the source)');
+    }
+});
+
+T.run('no shipped file uses require() or module.exports', () => {
+    const files = ['applet.js'].concat(T.listDir(appletDir + '/modules').filter(n => n.endsWith('.js')).map(n => 'modules/' + n));
+    for (const f of files) {
+        const code = T.readFile(appletDir + '/' + f).replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:\\])\/\/[^\n]*/g, '$1');   // comments out
+        T.ok(!/\brequire\s*\(/.test(code), f + ': no require()');
+        T.ok(!/\bmodule\.exports\b/.test(code), f + ': no module.exports');
     }
 });
 

@@ -8,9 +8,11 @@
 // File format: architecture.md §2.5.
 //
 // Top-level names must not match a Cinnamon core import (overrides, signals,
-// lang, …): Cinnamon's loader silently skips exporting those.
+// lang, …): the tests' loader silently skips exporting those.
 
-const Utils = require('./modules/Utils');   // relative to the applet dir, as in applet.js
+const Extension = imports.ui.extension;
+const Me = Extension.getCurrentExtension();
+const Utils = Me.imports.modules.Utils;
 
 var SCALING_MODES = ['zoom', 'fit', 'stretch', 'center', 'tile'];
 

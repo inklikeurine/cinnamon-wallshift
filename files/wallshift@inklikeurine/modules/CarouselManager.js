@@ -39,9 +39,11 @@ const Tweener  = imports.ui.tweener;
 const Main     = imports.ui.main;
 const Tooltips = imports.ui.tooltips;
 
-const Utils       = require('./modules/Utils');   // relative to the applet dir, as in applet.js
-const ThemeColors = require('./modules/ThemeColors');
-const Layout      = require('./modules/CarouselLayout');
+const Extension = imports.ui.extension;
+const Me = Extension.getCurrentExtension();
+const Utils       = Me.imports.modules.Utils;
+const ThemeColors = Me.imports.modules.ThemeColors;
+const Layout      = Me.imports.modules.CarouselLayout;
 const _ = Utils._;
 
 const THUMB_SPACING = 5;

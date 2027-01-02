@@ -65,13 +65,10 @@ function load(T, appletDir) {
               main: { notify(t, b) { notified.push([t, b]); }, messageTray: { add() {} } },
               messageTray: FakeMessageTray },
     };
-    function fakeRequire(path) {
-        if (path === './modules/CarouselManager') return { CarouselManager: class {} };
-        if (path === './modules/MonitorManager')  return { MonitorManager: class {} };
-        return realRequire(path);
-    }
+    fakeImports.ui.extension = T.makeExtension(realRequire,
+        { 'modules/CarouselManager': { CarouselManager: class {} }, 'modules/MonitorManager': { MonitorManager: class {} } });
     const src = T.readFile(appletDir + '/applet.js');
     const WallshiftApplet = new Function('require', 'imports',
-        "'use strict';" + src + '\n;return WallshiftApplet;')(fakeRequire, fakeImports);
+        "'use strict';" + src + '\n;return WallshiftApplet;')(realRequire, fakeImports);
     return { WallshiftApplet, src, require: realRequire };
 }

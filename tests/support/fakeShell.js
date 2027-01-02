@@ -226,7 +226,7 @@ function loadModule(T, appletDir, name) {
     const realRequire = T.makeRequire(appletDir);
     const fakeImports = {
         gi: new Proxy({}, { get: (_t, k) => ({ St, Clutter, Cogl, Pango })[k] || imports.gi[k] }),
-        ui: { tweener: Tweener, main: Main, tooltips: Tooltips },
+        ui: { tweener: Tweener, main: Main, tooltips: Tooltips, extension: realRequire.extension },
         gettext: imports.gettext,
         byteArray: imports.byteArray,
     };

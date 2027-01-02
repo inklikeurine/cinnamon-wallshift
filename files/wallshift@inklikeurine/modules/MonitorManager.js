@@ -21,8 +21,10 @@
 const GLib = imports.gi.GLib;
 const Main = imports.ui.main;
 
-const MonitorConfig = require('./modules/MonitorConfig');   // relative to the applet dir, as in applet.js
-const Utils         = require('./modules/Utils');
+const Extension = imports.ui.extension;
+const Me = Extension.getCurrentExtension();
+const MonitorConfig = Me.imports.modules.MonitorConfig;
+const Utils         = Me.imports.modules.Utils;
 
 var MonitorManager = class MonitorManager {
 

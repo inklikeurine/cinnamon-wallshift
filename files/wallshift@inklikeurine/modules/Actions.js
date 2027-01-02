@@ -11,7 +11,9 @@
 //                value is the new state for switch rows (pause, carousel) and
 //                undefined when the command should toggle.
 
-const Utils = require('./modules/Utils');   // relative to the applet dir, as in applet.js
+const Extension = imports.ui.extension;
+const Me = Extension.getCurrentExtension();
+const Utils = Me.imports.modules.Utils;
 const _ = Utils._;
 
 function currentImage(applet, monitorName) {

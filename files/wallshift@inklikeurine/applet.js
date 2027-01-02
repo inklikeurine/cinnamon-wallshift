@@ -16,26 +16,26 @@ const Gtk       = imports.gi.Gtk;
 const Clutter   = imports.gi.Clutter;
 const Pango     = imports.gi.Pango;
 
-// Local modules, loaded through Cinnamon's own require() so that reloading the
-// applet re-evaluates them as well. (The GJS importer — the search path plus
-// imports.<dir>.<Module> — caches a module for the life of the Cinnamon process,
-// so after a reload the new applet.js would run against the old modules.) Paths
-// are relative to the applet directory, from here and from inside modules/ alike.
-const Utils           = require('./modules/Utils');
-const StateManager    = require('./modules/StateManager').StateManager;
-const MonitorManager  = require('./modules/MonitorManager').MonitorManager;
-const ImagePoolModule = require('./modules/ImagePool');
+// Local modules, loaded through the applet's own importer, which Cinnamon clears
+// on reload, so that reloading the applet re-evaluates them as well. (Through
+// imports.searchPath a module stays cached for the life of the Cinnamon process.)
+const Extension = imports.ui.extension;
+const Me = Extension.getCurrentExtension();
+const Utils           = Me.imports.modules.Utils;
+const StateManager    = Me.imports.modules.StateManager.StateManager;
+const MonitorManager  = Me.imports.modules.MonitorManager.MonitorManager;
+const ImagePoolModule = Me.imports.modules.ImagePool;
 const ImagePool       = ImagePoolModule.ImagePool;
-const BackgroundListModule = require('./modules/BackgroundList');
-const Slideshow       = require('./modules/Slideshow');
-const FolderWatcher   = require('./modules/FolderWatcher').FolderWatcher;
-const CarouselManager = require('./modules/CarouselManager').CarouselManager;
-const ThumbnailCacheModule = require('./modules/ThumbnailCache');
+const BackgroundListModule = Me.imports.modules.BackgroundList;
+const Slideshow       = Me.imports.modules.Slideshow;
+const FolderWatcher   = Me.imports.modules.FolderWatcher.FolderWatcher;
+const CarouselManager = Me.imports.modules.CarouselManager.CarouselManager;
+const ThumbnailCacheModule = Me.imports.modules.ThumbnailCache;
 const ThumbnailCache  = ThumbnailCacheModule.ThumbnailCache;
-const Actions         = require('./modules/Actions');
-const Rotation        = require('./modules/Rotation');
-const MonitorConfig   = require('./modules/MonitorConfig');
-const CarouselLayout  = require('./modules/CarouselLayout');
+const Actions         = Me.imports.modules.Actions;
+const Rotation        = Me.imports.modules.Rotation;
+const MonitorConfig   = Me.imports.modules.MonitorConfig;
+const CarouselLayout  = Me.imports.modules.CarouselLayout;
 
 // normalizePath / absoluteDirOr live in Utils.js (testable outside Cinnamon).
 const normalizePath = Utils.normalizePath;

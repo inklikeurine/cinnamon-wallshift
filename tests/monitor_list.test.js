@@ -78,7 +78,7 @@ function load(m) {
             if (k === 'Gdk') m.gdkAsked++;
             return k === 'Meta' ? m.Meta : imports.gi[k];
         } }),
-        ui: { main: { layoutManager: m.layout } },
+        ui: { main: { layoutManager: m.layout }, extension: require.extension },
     };
     return new Function('require', 'imports', "'use strict';" + T.readFile(appletDir + '/modules/MonitorManager.js') +
         '\n;return MonitorManager;')(require, fakeImports);

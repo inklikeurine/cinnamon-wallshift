@@ -146,10 +146,13 @@ acceptable to Cinnamon Spices:
 - **The applet is an ES6 `class`** extending `Applet.IconApplet`,
   `Applet.TextApplet`, `Applet.TextIconApplet` or `Applet.Applet`, returned
   by `function main(metadata, orientation, panelHeight, instanceId)`.
-- **Load the applet's own modules with `require('./modules/<Name>')`**, a
-  path relative to `files/wallshift@inklikeurine/`. Never through `imports.searchPath`:
-  Cinnamon caches those for its whole life, so a reload would run new code
-  against old modules.
+- **Load the applet's own modules through `Me.imports`**, with
+  `const Me = imports.ui.extension.getCurrentExtension();` at the top of the
+  file, then `const Utils = Me.imports.modules.Utils;`. Not with `require()`:
+  Cinnamon 6.8 logs it as deprecated. Cinnamon clears `Me.imports` on reload.
+  Never through `imports.searchPath`: Cinnamon caches those for its whole life,
+  so a reload would run new code against old modules. A module exports only
+  with a top-level `var` or `function`.
 - **Every `.js` file ends with a newline.** Cinnamon's loader adds code
   after the last line; a final line comment without a newline swallows it.
 - **Fail quietly.** A missing program, an unreadable folder or a bad setting

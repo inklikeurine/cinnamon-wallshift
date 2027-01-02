@@ -24,7 +24,7 @@ var THUMB_SIZES = {          // landscape thumbnails, w × h (portrait swaps the
 };
 var STRIP_PAD = 6;           // padding inside the strip, around the thumbnails
 
-// Cinnamon's PanelLoc (one declaration each: the loader exports one name per line)
+// Cinnamon's PanelLoc
 var PANEL_TOP    = 0;
 var PANEL_BOTTOM = 1;
 var PANEL_LEFT   = 2;

@@ -20,7 +20,9 @@
 const GLib = imports.gi.GLib;
 const Gio  = imports.gi.Gio;
 
-const Utils = require('./modules/Utils');   // relative to the applet dir, as in applet.js
+const Extension = imports.ui.extension;
+const Me = Extension.getCurrentExtension();
+const Utils = Me.imports.modules.Utils;
 
 const MAX_WORKERS = 2;
 const MAX_BATCH   = 16;

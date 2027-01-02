@@ -16,7 +16,9 @@
 // Which monitors are managed, the one-time notice texts and the record of what
 // was switched off are here.
 
-const Utils = require('./modules/Utils');   // relative to the applet dir, as in applet.js
+const Extension = imports.ui.extension;
+const Me = Extension.getCurrentExtension();
+const Utils = Me.imports.modules.Utils;
 const _ = Utils._;
 
 // The monitors Wallshift rotates: enabled in Wallshift, and not paused (a paused
