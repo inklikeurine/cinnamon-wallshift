@@ -149,6 +149,20 @@ T.run('a monitor Cinnamon does not list takes no other monitor\'s work area', ()
     cm.destroy();
 });
 
+T.run('an empty work area is not used', () => {
+    S.setScreen(LANDSCAPE, [{ monitor: 0, position: BOTTOM, thickness: 40, hideable: false }]);
+    const cm = manager();
+    const real = global.workspace_manager;
+    global.workspace_manager = { get_workspace_by_index: () => ({
+        get_work_area_for_monitor: () => ({ x: 0, y: 0, width: 0, height: 0 }) }) };
+    let strip;
+    const warns = collectWarnings(() => { strip = open(cm, LANDSCAPE, 0, 'bottom').strip; });
+    global.workspace_manager = real;
+    T.eq(strip, stripIn(LANDSCAPE[0], 'bottom', false), 'the whole monitor');
+    T.eq(warns.length, 1, warns.join(' | '));
+    cm.destroy();
+});
+
 // ── Struts that come after the monitor change (#44) ──────────────────────────
 
 const SMALL = [{ x: 0, y: 0, width: 1024, height: 768 }];

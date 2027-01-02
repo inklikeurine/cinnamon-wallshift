@@ -84,14 +84,15 @@ function load(m) {
         '\n;return MonitorManager;')(require, fakeImports);
 }
 
-// A started MonitorManager and what it told the applet. noLibrary: CinnamonBg is missing.
-function start(m, noLibrary) {
+// A started MonitorManager and what it told the applet. noLibrary: CinnamonBg is
+// missing. poll: with the periodic re-check.
+function start(m, noLibrary, poll) {
     const MonitorManager = load(m);
     const told = { ready: [], changed: [] };
     const names = list => list.map(x => x.name);
     const wallpapers = noLibrary ? null : new BL.BackgroundList(m.Bg, 1);
     const manager = new MonitorManager({ onMonitorsChanged: list => told.changed.push(names(list)) }, wallpapers);
-    manager.init(list => told.ready.push(names(list)), 30, false);
+    manager.init(list => told.ready.push(names(list)), 30, !!poll);
     return { manager, told, wallpapers, seen: () => manager.getMonitors() };
 }
 const facts = list => list.map(x => [x.name, x.x, x.y, x.width, x.height, x.primary]);
@@ -191,6 +192,57 @@ T.run('without Cinnamon\'s wallpaper library, starting throws nothing and report
     T.eq([s.told.ready, s.seen(), m.gdkAsked], [[], [], 0]);
     s.manager.destroy();
     T.eq(m.layout.handlers.size, 0);
+});
+
+// ── The list behind the window manager ─────────────────────────────────────────
+
+T.run('a list with a monitor at another place than the window manager\'s is not taken', () => {
+    const m = machine({ wm: [DP, HDMI], list: listOf([DP, HDMI]) });
+    const s = start(m);
+    m.wm = [HDMI, DP];                          // same monitors, their places swapped
+    m.layout.emit('monitors-changed');
+    T.eq(s.told.changed, [], 'the list is from before');
+    m.list = listOf([HDMI, DP]);
+    m.bg.emit('monitors-changed');
+    T.eq(s.told.changed.length, 1);
+});
+
+T.run('a list that has not named every monitor yet is not taken', () => {
+    const m = machine({ wm: [DP, HDMI], list: listOf([DP]) });
+    const s = start(m);
+    T.eq([s.told.ready, s.seen()], [[], []]);
+    m.list = listOf([DP, HDMI]);
+    m.bg.emit('monitors-changed');
+    T.eq(s.told.ready, [['DP-1', 'HDMI-1']]);
+});
+
+T.run('Refresh Monitors before the first list reads it, and reports no change', () => {
+    const m = machine({ wm: [DP], wayland: true });
+    const s = start(m);
+    s.manager.refresh();
+    T.eq([s.told.ready, s.told.changed], [[], []], 'nothing to report yet');
+    m.list = listOf([DP]);                      // loaded, its signal not seen
+    s.manager.refresh();
+    T.eq([s.told.ready, s.told.changed], [[['DP-1']], []]);
+});
+
+T.run('the periodic re-check takes a change no signal told of', () => {
+    const GLib = imports.gi.GLib;
+    const real = GLib.timeout_add_seconds;
+    let check = null;
+    GLib.timeout_add_seconds = (priority, secs, fn) => {
+        check = fn;
+        return real(priority, secs, fn);
+    };
+    const m = machine({ wm: [DP], list: listOf([DP]) });
+    let s;
+    try { s = start(m, false, true); } finally { GLib.timeout_add_seconds = real; }
+    T.ok(check, 'a re-check is set up');
+    m.wm = [DP, HDMI];
+    m.list = listOf([DP, HDMI]);
+    if (check) T.eq(check(), GLib.SOURCE_CONTINUE, 'and it goes on');
+    T.eq(s.told.changed, [['DP-1', 'HDMI-1']]);
+    s.manager.destroy();
 });
 
 // ── A monitor that never had a picture ─────────────────────────────────────────
