@@ -25,6 +25,7 @@ var StateManager = class StateManager {
         this._writing      = null;   // Gio.Cancellable of the background write in progress
         this._dirty        = false;  // changed again while that write ran
         this._finalAgain   = false;  // saveSync() ran during it: write the final state once more after
+        this._unread       = false;  // state.json was there but could not be read
     }
 
     // ── Load / Save ────────────────────────────────────────────────────────────
@@ -41,6 +42,7 @@ var StateManager = class StateManager {
             }
         } catch(e) {
             Utils.warn('Could not load state.json: ' + e.message);
+            this._unread = !(e.matches && e.matches(GLib.FileError, GLib.FileError.NOENT));
         }
 
         this._state = this._defaultState();
@@ -189,6 +191,15 @@ var StateManager = class StateManager {
     getHistoryAt(stepsBack) {
         let idx = this._state.history.length - 1 - stepsBack;
         return idx >= 0 ? this._state.history[idx] : null;
+    }
+
+    // Every image path the state holds: current images (unplugged monitors' too)
+    // and history. Throws when the saved state could not be read.
+    getImagePaths() {
+        if (this._unread) throw new Error('state.json could not be read');
+        let paths = Object.values(this._state.monitors).map(m => m && m.currentImage);
+        for (let entry of this._state.history) paths.push(...Object.values((entry && entry.monitors) || {}));
+        return paths.filter(p => typeof p === 'string' && p);
     }
 
     // ── Internals ──────────────────────────────────────────────────────────────

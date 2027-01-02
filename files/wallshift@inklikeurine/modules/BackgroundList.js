@@ -115,6 +115,18 @@ var BackgroundList = class BackgroundList {
         return () => list.disconnect(id);
     }
 
+    // The picture and slideshow source of every entry the list shows, or null when
+    // that can't be told: not loaded yet, or a change still waiting.
+    shownPictures() {
+        if (!this._list || this._pending || !this._ready()) return null;
+        let shown = [];
+        for (let i = 0; i < this._list.get_n_items(); i++) {
+            let item = this._list.get_item(i);
+            shown.push(item.picture_uri, item.slideshow_source);
+        }
+        return shown;
+    }
+
     // Is a Cinnamon slideshow running on this monitor right now?
     hasSlideshow(connector) {
         if (!this._list) return false;

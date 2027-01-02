@@ -36,6 +36,7 @@ const Actions         = Me.imports.modules.Actions;
 const Rotation        = Me.imports.modules.Rotation;
 const MonitorConfig   = Me.imports.modules.MonitorConfig;
 const CarouselLayout  = Me.imports.modules.CarouselLayout;
+const OldPictures     = Me.imports.modules.OldPictures;
 
 // normalizePath / absoluteDirOr live in Utils.js (testable outside Cinnamon).
 const normalizePath = Utils.normalizePath;
@@ -64,6 +65,10 @@ function shortcutName(s) { return 'wallshift-' + s.key; }
 // The thumbnail clean-up waits this long after startup, out of the way of the
 // first wallpaper and of anything else starting with the session.
 const PRUNE_DELAY_SECONDS = 120;
+
+// Old combined pictures are looked at this long after the first wallpaper change,
+// well after Cinnamon has faded the old picture out.
+const OLD_PICTURES_DELAY_SECONDS = 30;
 
 // Thumbnails are made ahead of time a minute after startup, out of the way of
 // the first wallpaper; after that, a few seconds after new images or a new
@@ -103,6 +108,8 @@ class WallshiftApplet extends Applet.IconApplet {
         this._shortcutsRegistered  = false;  // keyboard shortcuts handed to Cinnamon
         this._pruneTimerId         = 0;      // the once-a-session thumbnail clean-up, pending
         this._pruned               = false;
+        this._oldPicturesTimerId   = 0;      // the clean-up of old combined pictures, pending
+        this._oldPicturesCancel    = null;   // set once it has been scheduled
         this._precacheTimerId      = 0;      // making thumbnails ahead of time, pending
         this._precacheStarted      = false;  // the first run has been asked for
         this._precacheLogged       = false;
@@ -413,6 +420,45 @@ class WallshiftApplet extends Applet.IconApplet {
             if (removed > 0)
                 Utils.log('Removed ' + removed + ' old thumbnails (' + (bytes / 1048576).toFixed(1) + ' MB)');
         });
+    }
+
+    // ── Old combined pictures (#43, modules/OldPictures.js; temporary) ─────────
+    //
+    // Once per start, a while after the first wallpaper change that succeeded.
+
+    _scheduleOldPictures() {
+        if (this._oldPicturesCancel || this._destroyed) return;
+        this._oldPicturesCancel  = new Gio.Cancellable();
+        this._oldPicturesTimerId = GLib.timeout_add_seconds(GLib.PRIORITY_LOW, OLD_PICTURES_DELAY_SECONDS,
+            () => {
+                this._oldPicturesTimerId = 0;
+                this._cleanOldPictures();
+                return GLib.SOURCE_REMOVE;
+            });
+    }
+
+    _cleanOldPictures(done) {
+        if (this._destroyed) return;
+        OldPictures.cleanUp(this._stateDir + '/cache', () => this._picturesInUse(),
+            this._oldPicturesCancel, done);
+    }
+
+    // Everything that names a picture or a folder of pictures, or null when
+    // Cinnamon's wallpaper list can't say what it shows.
+    _picturesInUse() {
+        let shown = this._backgroundList && this._backgroundList.shownPictures();
+        if (!shown) return null;
+        let refs = shown.concat(OldPictures.storedReferences(), this._stateManager.getImagePaths(),
+            Object.values(this._latestImages || {}),
+            [this._favoritesDir(), normalizePath(this._globalFolder || '')]);
+        for (let name of Object.keys((this._monitorConfig && this._monitorConfig.monitors) || {}))
+            refs.push(MonitorConfig.monitorOverrides(this._monitorConfig, name).folder);
+        // A chosen folder above the old pictures' one has them in rotation.
+        let pools = this._syncPool ? [this._syncPool] : [...this._imagePools.values()];
+        for (let pool of pools)
+            for (let path of pool.getImages())
+                if (OldPictures.isOldName(path.split('/').pop())) refs.push(path);
+        return refs;
     }
 
     // ── Thumbnails ahead of time ───────────────────────────────────────────────
@@ -896,6 +942,7 @@ class WallshiftApplet extends Applet.IconApplet {
         }
 
         this._updateTooltip();
+        this._scheduleOldPictures();
     }
 
     _checkPending() {
@@ -1380,6 +1427,8 @@ class WallshiftApplet extends Applet.IconApplet {
         this._stopTimer();
         if (this._pruneTimerId) { GLib.source_remove(this._pruneTimerId); this._pruneTimerId = 0; }
         if (this._precacheTimerId) { GLib.source_remove(this._precacheTimerId); this._precacheTimerId = 0; }
+        if (this._oldPicturesTimerId) { GLib.source_remove(this._oldPicturesTimerId); this._oldPicturesTimerId = 0; }
+        if (this._oldPicturesCancel) this._oldPicturesCancel.cancel();
         this._unregisterShortcuts();     // global keybindings outlive the applet otherwise
         if (this._scrollSigId) { this.actor.disconnect(this._scrollSigId); this._scrollSigId = 0; }
         if (this._enterSigId)  { this.actor.disconnect(this._enterSigId);  this._enterSigId  = 0; }

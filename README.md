@@ -118,6 +118,9 @@ with an EXIF orientation tag (JPEG) are shown upright, in wallpapers and thumbna
   Cinnamon's per-monitor wallpaper list; Wallshift sets
   *System Settings → Backgrounds* to one picture per monitor for that, and a
   monitor Wallshift doesn't rotate keeps the picture it had.
+- The combined pictures older versions left in `~/.local/share/wallshift/cache/`
+  are deleted, once neither Cinnamon's wallpaper list nor a Wallshift record
+  points at them.
 - Cinnamon's own slideshow (*System Settings → Backgrounds*): a monitor
   Wallshift rotates (enabled in Wallshift, and not paused) has it turned off,
   in the same write as Wallshift's first picture there, and a notice says so
