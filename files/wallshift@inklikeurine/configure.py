@@ -608,7 +608,15 @@ class _SettingsWindow:
             show_state()
 
         def on_clear(_b):
-            folder.content_widget.unselect_all()
+            # A new button: one that has had a folder cannot be told to show
+            # "(None)" again (unselect_all() shows the folder its dialog is in).
+            old = folder.content_widget
+            folder.content_widget = Gtk.FileChooserButton(action=old.get_action())
+            folder.content_widget.connect("file-set", on_folder_set)
+            box.pack_start(folder.content_widget, False, False, 0)
+            box.reorder_child(folder.content_widget, 0)
+            folder.content_widget.show()
+            old.destroy()
             state["path"] = ""
             self._clear_monitor(connector, "folder")
             show_state()

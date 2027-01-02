@@ -162,6 +162,97 @@ if os.environ.get('DISPLAY'):
     win._clear_monitor('TEST-1', 'folder')
     check(json.load(open(cfg._monitor_config_path()))['monitors']['TEST-1'] == {'scaling': 'fit'}, 'clear drops only the folder (S3)')
 
+    print('the folder button after clearing (#48)')
+    picks = os.path.join(home, 'Pictures')
+    for name in ('first', 'second', 'third', 'at-open'):
+        os.makedirs(os.path.join(picks, name), exist_ok=True)
+    def find(widget, kind):
+        """The widgets of a type under widget, GTK's internal ones included."""
+        found = [widget] if isinstance(widget, kind) else []
+        if isinstance(widget, Gtk.Container):
+            inner = []; widget.forall(inner.append)
+            for child in inner: found += find(child, kind)
+        return found
+    def row_parts():
+        box = folder.content_widget.get_parent()
+        return box.get_children()
+    def on_screen():
+        """What the folder button draws. It holds a button and a combo box and
+        maps only one of them, so hidden labels must not count."""
+        button = row_parts()[0]
+        texts = [l.get_text() for l in find(button, Gtk.Label) if l.get_mapped()]
+        for view in find(button, Gtk.CellView):
+            if view.get_mapped():
+                texts.append(view.get_model()[view.get_displayed_row()][1])
+        return texts
+    def saved():
+        return json.load(open(cfg._monitor_config_path()))['monitors'].get('TEST-1', {}).get('folder')
+    def open_dialog():
+        # as a person does: open the drop-down, choose "Other…" (row type 8), close it
+        combo = find(row_parts()[0], Gtk.ComboBox)[0]
+        combo.popup(); pump(300)
+        combo.set_active(next(i for i, r in enumerate(combo.get_model()) if r[2] == '\x08'))
+        combo.popdown(); pump(500)
+        return next(w for w in Gtk.Window.list_toplevels()
+                    if isinstance(w, Gtk.FileChooserDialog) and w.get_visible())
+    def pick(name):
+        dialog = open_dialog()
+        dialog.set_current_folder(picks); pump(300)
+        dialog.select_filename(os.path.join(picks, name)); pump(300)
+        dialog.response(Gtk.ResponseType.ACCEPT); pump(500)
+    def cancel():
+        dialog = open_dialog()
+        dialog.set_current_folder(picks); pump(300)
+        dialog.response(Gtk.ResponseType.CANCEL); pump(500)
+    def check_picked(name, when):
+        check(saved() == os.path.join(picks, name) and on_screen() == [name]
+              and row_parts()[1].get_sensitive() and not note.get_visible(),
+              f'{when}: "{name}" saved and on the button {on_screen()}')
+    def check_cleared(when):
+        check(on_screen() == ['(None)'], f'{when}: the button on screen says "(None)" {on_screen()}')
+        check(saved() is None and not row_parts()[1].get_sensitive()
+              and note.get_visible() and note.get_text() == 'Uses the default folder',
+              f'{when}: setting removed, clear button grey, default-folder note')
+    def open_window():
+        w = cfg._SettingsWindow(UUID, '74')
+        w.present(); pump(300)
+        w._stack.set_visible_child_name('monitor-TEST-1'); pump(500)
+        return (w,) + w._folder_rows[0][:2]
+    main_win = win
+
+    win._set_monitor('TEST-1', 'folder', os.path.join(picks, 'at-open'))
+    win, folder, note = open_window()
+    check(on_screen() == ['at-open'], f'set before the window opened: shown {on_screen()}')
+    def looks():
+        b, clear = row_parts()
+        a = b.get_allocation()
+        return (len(row_parts()), b.get_action(), a.width, a.height, b.get_tooltip_text(),
+                b.get_accessible().get_name(), b.get_valign(), b.get_width_chars())
+    before = looks()
+    row_parts()[1].grab_focus(); row_parts()[1].clicked(); pump(500)
+    check_cleared('set before the window opened, then cleared')
+    check(looks() == before, f'the button keeps its place, size and names {looks()} (was {before})')
+    # the greyed clear button drops the focus, as before; Shift+Tab takes it up again
+    win._win.emit('move-focus', Gtk.DirectionType.TAB_BACKWARD); pump()
+    focus = win._win.get_focus()
+    check(focus is not None and focus.is_ancestor(row_parts()[0]), 'Shift+Tab then reaches the folder button')
+    cancel()
+    check_cleared('dialog opened and cancelled after clearing')
+    pick('first')
+    check_picked('first', 'picked after clearing')
+    row_parts()[1].clicked(); pump(500)
+    check_cleared('a folder picked in this window, then cleared')
+    pick('second')
+    check_picked('second', 'picked again')
+    row_parts()[1].clicked(); pump(500)
+    check_cleared('cleared again')
+    pick('third')
+    check_picked('third', 'picked after clearing twice')
+    row_parts()[1].clicked(); pump(500)
+    win._win.destroy(); pump(300)
+    win = main_win
+    folder, note = win._folder_rows[0][:2]
+
     print('hand-edited odd entries (0.2.3)')
     win._mon_cfg['monitors']['TEST-ODD'] = 7
     page = win._monitor_page({'name': 'Odd', 'connector': 'TEST-ODD', 'index': 9})
