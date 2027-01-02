@@ -43,7 +43,7 @@ try:
                                      SettingsStack, SettingsPage, SettingsWidget, SettingsLabel,
                                      SettingsRevealer, Switch, ComboBox, FileChooser, Button, Text)
     _WIDGETS_ERROR = None
-except Exception as e:   # not a Cinnamon 6.6 system
+except Exception as e:   # not a Cinnamon 6.8 system
     _WIDGETS_ERROR = e
 
 _tr = gettext.translation('wallshift@inklikeurine',
@@ -755,7 +755,7 @@ def _fail(message):
 def main():
     if _WIDGETS_ERROR is not None:
         return _fail(_("Cinnamon's settings widgets were not found ({error}). "
-                       "Wallshift needs Cinnamon 6.6 or later.").format(error=_WIDGETS_ERROR))
+                       "Wallshift needs Cinnamon 6.8 or later.").format(error=_WIDGETS_ERROR))
     uuid, instance_id = _parse_args(sys.argv)
 
     # One window: a second launch (Configure… again, or System Settings) brings

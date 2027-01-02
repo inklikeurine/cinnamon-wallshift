@@ -4,14 +4,12 @@ Rotates your desktop wallpaper from local image folders on a timer, with real
 multi-monitor support: each monitor can have its own folder, scaling mode and
 pause state, or switch on Sync mode to show the same image everywhere.
 
-Cinnamon 6.6 has one wallpaper for the whole desktop, so with several monitors
-Wallshift joins their images into one spanned wallpaper. Cinnamon 6.8 has
-per-monitor wallpapers and a per-monitor slideshow of its own. What Wallshift
-adds there is control and browsing: a thumbnail carousel, a history to step back
-through, Next and Pause for a single monitor, swapping images between monitors,
-favorites and trash, keyboard shortcuts, random order without repeats, images
-from subfolders, and intervals from 10 seconds (Cinnamon's slideshow counts in
-whole minutes).
+Cinnamon has per-monitor wallpapers and a per-monitor slideshow of its own. What
+Wallshift adds is control and browsing: a thumbnail carousel, a history to step
+back through, Next and Pause for a single monitor, swapping images between
+monitors, favorites and trash, keyboard shortcuts, random order without repeats,
+images from subfolders, and intervals from 10 seconds (Cinnamon's slideshow
+counts in whole minutes).
 
 Purely local — no downloads, no internet.
 
@@ -46,15 +44,18 @@ Purely local — no downloads, no internet.
 
 ## Requirements
 
-- Cinnamon 6.6+ (Linux Mint 22.3+). On Cinnamon 6.6, X11 sessions only; on
-  Cinnamon 6.8, X11 and Wayland.
-- Nothing else to install: carousel thumbnails (and, on Cinnamon 6.6, multi-monitor
-  compositing) use GdkPixbuf (the image library Cinnamon loads wallpapers with)
-  through Python, both part of every Cinnamon install.
+- Cinnamon 6.8+ (Linux Mint 27+), X11 and Wayland.
+- Nothing else to install: carousel thumbnails use GdkPixbuf (the image library
+  Cinnamon loads wallpapers with) through Python, both part of every Cinnamon
+  install.
 - The settings window uses Cinnamon's own settings modules (part of `cinnamon`)
   and `python3-xapp`, both installed with Cinnamon on Linux Mint.
 
 ## Install
+
+On Linux Mint 22.3, install
+[version 0.4.0](https://github.com/inklikeurine/cinnamon-wallshift/releases/tag/v0.4.0):
+it is the last one that works there.
 
 Follow the instructions on the [release page](https://github.com/inklikeurine/cinnamon-wallshift/releases).
 They copy the applet's folder, `files/wallshift@inklikeurine`, into
@@ -103,9 +104,8 @@ with an EXIF orientation tag (JPEG) are shown upright, in wallpapers and thumbna
 
 - Runtime data lives in `~/.local/share/wallshift/` (current images, history,
   pause flags, trashed paths, a short record of what Wallshift turned off in
-  Cinnamon's own slideshow, per-monitor config and, on Cinnamon 6.6, the
-  composite wallpaper). Carousel thumbnails are kept in
-  `~/.cache/wallshift/thumbnails/`. They are made ahead of time, in the
+  Cinnamon's own slideshow and per-monitor config). Carousel thumbnails are kept
+  in `~/.cache/wallshift/thumbnails/`. They are made ahead of time, in the
   background at low priority, starting a minute after login (about 40 ms of CPU
   and 10 KB of disk per image, once), so scrolling the carousel doesn't wait
   for them; a couple of minutes after login, the thumbnails of images no longer
@@ -114,47 +114,36 @@ with an EXIF orientation tag (JPEG) are shown upright, in wallpapers and thumbna
   and Cinnamon's slideshow switch (see below and *Removing Wallshift*).
   Wallshift reads the list of applets and the list of panels
   (`enabled-applets`, `panels-enabled`) to tell a removal from a reload, and
-  never changes them. On Cinnamon 6.6 the wallpaper is the composite's URI and
-  picture option (with one monitor connected, the image's own). On Cinnamon 6.8
-  it is each monitor's own image and fit, in Cinnamon's per-monitor wallpaper
-  list; Wallshift sets *System Settings → Backgrounds* to one picture per
-  monitor for that, and a monitor Wallshift doesn't rotate keeps the picture it
-  had.
+  never changes them. The wallpaper is each monitor's own image and fit, in
+  Cinnamon's per-monitor wallpaper list; Wallshift sets
+  *System Settings → Backgrounds* to one picture per monitor for that, and a
+  monitor Wallshift doesn't rotate keeps the picture it had.
 - Cinnamon's own slideshow (*System Settings → Backgrounds*): a monitor
   Wallshift rotates (enabled in Wallshift, and not paused) has it turned off,
   in the same write as Wallshift's first picture there, and a notice says so
-  once. On Cinnamon 6.8 the slideshow is per monitor, so only those monitors
-  change; on Cinnamon 6.6 it is one switch for every monitor
-  (`slideshow-enabled` in `org.cinnamon.desktop.background.slideshow`), so it
-  goes off for all of them. Monitors disabled in Wallshift, and the slideshow's
-  other settings (delay, order) are left alone. To use the slideshow instead,
-  turn it back on in *System Settings → Backgrounds*: Wallshift does not fight
-  it, but pauses those monitors (every monitor on 6.6), says so, and leaves the
-  slideshow running there. To go back to Wallshift, turn *Pause Rotation* off
-  for that monitor in the Wallshift menu: its slideshow is turned off again and
-  rotation carries on. With one monitor connected that is the switch at the top
-  of the menu; with several it is the one in the monitor's own submenu, and in
-  Sync mode there is none, so turn Cinnamon's slideshow off again instead. On
-  Cinnamon 6.6, while the slideshow is on and every monitor is paused,
-  Wallshift writes no wallpaper at all (Cinnamon 6.6 ends its slideshow
-  whenever another program changes the wallpaper).
+  once. The slideshow is per monitor, so only those monitors change. Monitors
+  disabled in Wallshift, and the slideshow's other settings (delay, order) are
+  left alone. To use the slideshow instead, turn it back on in
+  *System Settings → Backgrounds*: Wallshift does not fight it, but pauses those
+  monitors, says so, and leaves the slideshow running there. To go back to
+  Wallshift, turn *Pause Rotation* off for that monitor in the Wallshift menu:
+  its slideshow is turned off again and rotation carries on. With one monitor
+  connected that is the switch at the top of the menu; with several it is the
+  one in the monitor's own submenu, and in Sync mode there is none, so turn
+  Cinnamon's slideshow off again instead.
 - **Removing Wallshift:** taking Wallshift off the panel, or deleting the panel
-  it is on, turns Cinnamon's own slideshow back on, exactly where Wallshift
-  turned it off (the monitors on Cinnamon 6.8, the one switch on 6.6). On 6.8
-  the background mode you had (*mirror* or *spanned*) comes back too, but only if
-  Wallshift also turned a slideshow off when it took over; otherwise the
-  background stays at one picture per monitor. Nothing else is changed: the
-  pictures stay as they are, and Cinnamon picks the slideshow's next picture
-  itself. Where you had already turned the slideshow back on yourself, there is
+  it is on, turns Cinnamon's own slideshow back on, on exactly the monitors
+  where Wallshift turned it off. The background mode you had (*mirror* or
+  *spanned*) comes back too, but only if Wallshift also turned a slideshow off
+  when it took over; otherwise the background stays at one picture per monitor.
+  Nothing else is changed: the pictures stay as they are, and Cinnamon picks the
+  slideshow's next picture itself. Where you had already turned the slideshow back on yourself, there is
   nothing to do and it is left alone, and the background mode then stays as
   Wallshift set it (one picture per monitor), since you made your own
   per-monitor choice. Reloading or updating Wallshift does not do any of this;
   nor does moving it or its panel, unplugging the monitor its panel is on, or a
   Cinnamon restart or logout.
 - Network requests: none.
-- Wayland needs Cinnamon 6.8. A Cinnamon 6.6 Wayland session draws the
-  wallpaper one monitor at a time, so the spanned wallpaper would not line up
-  there.
 - Animated GIFs show their first frame only. AVIF needs the GdkPixbuf AVIF loader, which Cinnamon also needs to show AVIF wallpapers.
 - Per-monitor settings follow the connector name (`HDMI-1`, `DP-2`, …). Moving a
   cable to another port moves the monitor to that port's settings.

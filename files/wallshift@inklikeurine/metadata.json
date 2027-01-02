@@ -4,7 +4,7 @@
   "description": "Rotates wallpapers from local folders with multi-monitor support",
   "version": "0.4.0",
   "cinnamon-version": [
-    "6.6"
+    "6.8"
   ],
   "max-instances": 1,
   "external-configuration-app": "configure.py"

@@ -52,7 +52,7 @@ own files never go there.
 
 ## Checking your work
 
-You need Linux Mint 22.3 or newer with Cinnamon 6.6 or newer (it brings
+You need Linux Mint 27 or newer with Cinnamon 6.8 or newer (it brings
 `cjs`, Cinnamon's JavaScript engine, and Python with its GObject libraries).
 Once, put the shared tools next to this repository:
 
@@ -68,7 +68,7 @@ Then, from this repository's folder:
 | `python3 ../cinnamon-tools/harness/run.py wallshift@inklikeurine --tests` | **Tests**: the suites in `tests/`, run under `cjs` and `python3` without a Cinnamon session. Fast; run these often |
 | `python3 ../cinnamon-tools/harness/run.py wallshift@inklikeurine --spec` | **Tests and live check**: the tests, then loads the applet into your running Cinnamon desktop and runs the checks in `tests/harness.json` (see The live check) |
 
-The pull request checks run the validator and the tests, in Linux Mint 22.3,
+The pull request checks run the validator and the tests, in Linux Mint 27,
 plus the fail-first check (see Tests). Run them before you push and fix
 anything that fails. Never weaken a check or a test to get it to pass.
 
@@ -118,7 +118,7 @@ above. It never restarts Cinnamon.
 These keep the applet safe, keep Cinnamon responsive, and keep it
 acceptable to Cinnamon Spices:
 
-- **Cinnamon 6.6 or newer, Linux Mint 22.3 or newer only.** No
+- **Cinnamon 6.8 or newer, Linux Mint 27 or newer only.** No
   compatibility code for older Cinnamon or other desktops. Don't use
   X11-only tools (`xrandr`, `xdotool`, Gdk screen tricks) when a Cinnamon
   API gives the same answer (`Main.layoutManager.monitors`,
@@ -193,7 +193,7 @@ Don't change:
 
 - the UUID, `wallshift@inklikeurine`. Cinnamon and Spices recognise the installed applet
   by it, so changing it breaks every existing install
-- `cinnamon-version` in `metadata.json` (`["6.6"]`)
+- `cinnamon-version` in `metadata.json` (`["6.8"]`)
 - the license: the Unlicense only, and no license or copyright lines at the
   top of files
 
@@ -236,7 +236,7 @@ still the last word.
 - The README is for users and is also shown on the Spices site. It keeps
   these sections, in this order: the title (the same as `name` in
   `metadata.json`), a plain description, `## Features`, `## Requirements`
-  (Cinnamon 6.6+ / Linux Mint 22.3+), `## Install`, `## Usage`,
+  (Cinnamon 6.8+ / Linux Mint 27+), `## Install`, `## Usage`,
   `## Notes / caveats` (where data is written, network use, or "none"),
   `## AI-generated` (used at the user's own risk) and `## License`. The
   validator checks them.

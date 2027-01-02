@@ -467,7 +467,7 @@ msgstr ""
 #, python-brace-format
 msgid ""
 "Cinnamon's settings widgets were not found ({error}). Wallshift needs "
-"Cinnamon 6.6 or later."
+"Cinnamon 6.8 or later."
 msgstr ""
 
 #. settings-schema.json->interval-minutes->units
