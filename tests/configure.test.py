@@ -90,6 +90,8 @@ for key, label in (('global-folder', 'Wallpaper folder'), ('interval-minutes', '
 check(schema['detection-interval-minutes'].get('dependency') == 'detection-poll-enabled', 're-check interval depends on the switch (S7)')
 
 if os.environ.get('DISPLAY'):
+    # a folder dialog saves its size and view settings: not into the real ones
+    os.environ['GSETTINGS_BACKEND'] = 'memory'
     from gi.repository import Gtk, GLib
     def pump(ms=0):
         if ms:
@@ -167,6 +169,18 @@ if os.environ.get('DISPLAY'):
     win._set_monitor('TEST-ODD', 'scaling', 'fit')
     check(json.load(open(cfg._monitor_config_path()))['monitors']['TEST-ODD'] == {'scaling': 'fit'}, 'and writing replaces it')
     win._folder_rows.pop()
+
+    print('a tab opens at the top (#47)')
+    win._scw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)   # as on a screen too low for General
+    win._win.resize(800, 300); pump(300)
+    scroll = win._scw.get_vadjustment()
+    tabs = {b.get_child().get_text() if isinstance(b.get_child(), Gtk.Label) else '': b
+            for b in win._switcher.get_children()}
+    for tab in ('Test Monitor (TEST-1)', 'General'):
+        scroll.set_value(scroll.get_upper()); pump()
+        scrolled = scroll.get_value()
+        tabs[tab].clicked(); pump(500)   # past the slide between pages
+        check(scrolled > 0 and scroll.get_value() == 0, f'{tab}: opens at the top (was {scrolled:.0f} down, now {scroll.get_value():.0f})')
 
     print('live monitor tabs')
     win._stack.set_visible_child_name('monitor-TEST-1')

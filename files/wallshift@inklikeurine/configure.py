@@ -392,6 +392,9 @@ class _SettingsWindow:
         self._stack = SettingsStack()
         instance_box.pack_start(self._stack, True, True, 0)
         self._switcher.set_stack(self._stack)
+        # All pages share one scrolled window: without this, a page opens as far
+        # down as the last one was scrolled, and a short page looks blank.
+        self._stack.connect("notify::visible-child", lambda *_a: self._scw.get_vadjustment().set_value(0))
 
         self._build_schema_pages()
         self._sync_monitor_pages()
