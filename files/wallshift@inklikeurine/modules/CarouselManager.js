@@ -711,9 +711,8 @@ class Carousel {
         let wa = { x: this.monitor.x, y: this.monitor.y, width: this.monitor.width, height: this.monitor.height };
         try {
             if (idx < 0) throw new Error('Cinnamon has no monitor at that place');
-            // In screen coordinates. Cinnamon 6.6's own code asks the workspace
-            // like this; 6.8 wraps it as layoutManager.getWorkAreaForMonitor(),
-            // which 6.6 does not have.
+            // In screen coordinates (layoutManager.getWorkAreaForMonitor() wraps
+            // this same call).
             let r = global.workspace_manager.get_workspace_by_index(0).get_work_area_for_monitor(idx);
             if (!(r.width > 0 && r.height > 0)) throw new Error('it is empty');
             wa = { x: r.x, y: r.y, width: r.width, height: r.height };

@@ -282,7 +282,7 @@ T.run('the monitors Wallshift rotates are the enabled ones that are not paused (
     T.eq(w._managedNames(AMONS), ['DP-1'], 'in Sync mode, a paused monitor with a slideshow on is left alone');
 });
 
-T.run('a change on Cinnamon 6.8 names the monitors Wallshift rotates to the wallpaper list (Q7)', () => {
+T.run('a change names the monitors Wallshift rotates to the wallpaper list (Q7)', () => {
     const a = fakeApplet({ paused: ['HDMI-1'] });
     let managed = null;
     a._backgroundList = { apply: (m, as, cb, mg) => { managed = mg; } };
@@ -316,12 +316,10 @@ T.run('the notice that Wallshift turned the slideshow off names the monitors (Q7
 
 T.run('the notices read right for one monitor and for several (Q7)', () => {
     const Slideshow = require('./modules/Slideshow');
-    const one = Slideshow.pausedText(['A (DP-1)'], false), two = Slideshow.pausedText(['A (DP-1)', 'B (DP-2)'], false);
+    const one = Slideshow.pausedText(['A (DP-1)']), two = Slideshow.pausedText(['A (DP-1)', 'B (DP-2)']);
     T.eq(one, 'Cinnamon\u2019s slideshow is on for A (DP-1), so Wallshift paused that monitor. Resume it in the Wallshift menu.');
     T.eq(two, 'Cinnamon\u2019s slideshow is on for A (DP-1), B (DP-2), so Wallshift paused those monitors. Resume them in the Wallshift menu.');
-    T.eq(Slideshow.turnedOffText(['A (DP-1)', 'B (DP-2)'], false), 'Wallshift turned off Cinnamon\u2019s slideshow on A (DP-1), B (DP-2). Removing Wallshift turns it back on.');
-    T.eq(Slideshow.turnedOffText([], true), 'Wallshift turned off Cinnamon\u2019s slideshow. Removing Wallshift turns it back on.');
-    T.eq(Slideshow.pausedText([], true), 'Cinnamon\u2019s slideshow is on, so Wallshift paused rotation. Resume a monitor in the Wallshift menu.');
+    T.eq(Slideshow.turnedOffText(['A (DP-1)', 'B (DP-2)']), 'Wallshift turned off Cinnamon\u2019s slideshow on A (DP-1), B (DP-2). Removing Wallshift turns it back on.');
 });
 
 T.run('resuming a monitor whose slideshow is on changes its picture, which turns the slideshow off (Q7)', () => {
@@ -332,6 +330,9 @@ T.run('resuming a monitor whose slideshow is on changes its picture, which turns
     a.changed = [];
     Actions.run(a, 'monitor-pause', 'DP-1', false);
     T.eq(a.changed, [], 'no slideshow there: resuming only resumes');
+    a._backgroundList = { hasSlideshow: () => true };
+    Actions.run(a, 'monitor-pause', 'DP-2', false);
+    T.eq(a.changed, [], 'a monitor disabled in Wallshift is not touched');
     Actions.run(a, 'monitor-pause', 'HDMI-1', true);
     T.eq(a.changed, [], 'pausing does nothing more');
     T.ok(a._stateManager.isMonitorPaused('HDMI-1'));
@@ -382,7 +383,7 @@ T.run('in Sync mode a monitor paused by hand keeps rotating, and one whose slide
     bl.destroy();
 });
 
-T.run('the 6.8 wallpaper list is wired to the applet\'s slideshow handling (Q7)', () => {
+T.run('the wallpaper list is wired to the applet\'s slideshow handling (Q7)', () => {
     const { src } = L.load(T, appletDir);
     const ctor = src.slice(src.indexOf('constructor('), src.indexOf('_bindSettings() {'));
     T.ok(/_backgroundList\.onSlideshowOff\s*=/.test(ctor) && /_backgroundList\.onSlideshowOn\s*=/.test(ctor),

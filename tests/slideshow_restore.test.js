@@ -6,11 +6,10 @@
 // CinnamonBg is replaced by a stand-in that behaves as the real one did in the Mint 27
 // VM (2026-12-20): the mirror entry has no connector, a mode switch rebuilds the list
 // later and copies the slideshow switch to every entry, set_mode() writes the key at
-// once and save() writes every entry. GSettings runs in memory here (6.6's one switch).
+// once and save() writes every entry. GSettings runs in memory here.
 imports.gi.GLib.setenv('GSETTINGS_BACKEND', 'memory', true);   // before any Gio.Settings: never the real desktop
 imports.searchPath.unshift(ARGV[1]);
 const T = imports.lib;
-const Gio = imports.gi.Gio;
 const appletDir = ARGV[0];
 imports.searchPath.unshift(ARGV[2] + '/support');
 const L = imports.appletLoader;
@@ -89,33 +88,28 @@ const shown = l => l.items.map(i => [i.connector, i.slideshow, i.picture_uri]);
 
 T.run('a record read back is made safe: anything odd is no record at all (Q8)', () => {
     const good = { kind: 'list', mode: 'mirror', monitors: ['DP-1', 'HDMI-1'] };
-    T.eq(Slideshow.cleanRecord(good, 'list'), good);
-    T.eq(Slideshow.cleanRecord({ kind: 'switch' }, 'switch'), { kind: 'switch' });
-    T.eq(Slideshow.cleanRecord({ kind: 'list', monitors: ['DP-1', 'DP-1', '', 7, null, 'HDMI-1'], mode: 'independent' }, 'list'),
+    T.eq(Slideshow.cleanRecord(good), good);
+    T.eq(Slideshow.cleanRecord({ kind: 'list', monitors: ['DP-1', 'DP-1', '', 7, null, 'HDMI-1'], mode: 'independent' }),
         { kind: 'list', mode: null, monitors: ['DP-1', 'HDMI-1'] },
         'duplicates and non-names are dropped; a mode that is not mirror or spanned is no mode');
     for (const junk of [null, undefined, 0, 1, 'list', true, [], [{ kind: 'list' }], {}, { kind: 'list' },
                         { kind: 'list', monitors: [] }, { kind: 'list', monitors: 'DP-1' }, { kind: 'list', monitors: [1, 2] },
-                        { kind: 'listt', monitors: ['DP-1'] }, { kind: 'list', monitors: { 0: 'DP-1' } }])
-        T.eq(Slideshow.cleanRecord(junk, 'list'), null, JSON.stringify(junk) + ' is nothing');
-    T.eq(Slideshow.cleanRecord(good, 'switch'), null, 'a record from the other kind of Cinnamon is of no use (6.8 record on 6.6)');
-    T.eq(Slideshow.cleanRecord({ kind: 'switch' }, 'list'), null, 'and the other way round');
-    T.eq(Slideshow.cleanRecord(good, 'bogus'), null);
+                        { kind: 'listt', monitors: ['DP-1'] }, { kind: 'list', monitors: { 0: 'DP-1' } },
+                        { kind: 'switch' }])
+        T.eq(Slideshow.cleanRecord(junk), null, JSON.stringify(junk) + ' is nothing');
 });
 
 T.run('the record grows with each takeover and shrinks when the user takes a monitor back (Q8)', () => {
-    const one = Slideshow.addToRecord(null, 'list', ['DP-1'], 'mirror');
+    const one = Slideshow.addToRecord(null, ['DP-1'], 'mirror');
     T.eq(one, { kind: 'list', mode: 'mirror', monitors: ['DP-1'] });
-    const two = Slideshow.addToRecord(one, 'list', ['HDMI-1', 'DP-1'], null);
+    const two = Slideshow.addToRecord(one, ['HDMI-1', 'DP-1'], null);
     T.eq(two, { kind: 'list', mode: 'mirror', monitors: ['DP-1', 'HDMI-1'] },
         'a later takeover keeps the mode that was recorded, and adds the monitor once');
-    T.eq(Slideshow.addToRecord(null, 'list', ['DP-1'], null).mode, null, 'no mode change, no mode');
-    T.eq(Slideshow.addToRecord(null, 'list', ['DP-1'], 'independent').mode, null, 'independent is not a mode to go back to');
+    T.eq(Slideshow.addToRecord(null, ['DP-1'], null).mode, null, 'no mode change, no mode');
+    T.eq(Slideshow.addToRecord(null, ['DP-1'], 'independent').mode, null, 'independent is not a mode to go back to');
     T.eq(Slideshow.dropFromRecord(two, ['DP-1']), { kind: 'list', mode: null, monitors: ['HDMI-1'] },
         'the user\'s own choice of a monitor: the mode is left alone too');
     T.eq(Slideshow.dropFromRecord(two, ['DP-1', 'HDMI-1']), null, 'nothing left: no record, and no mode either');
-    T.eq(Slideshow.dropFromRecord(two, null), null, 'null is everything (6.6)');
-    T.eq(Slideshow.addToRecord(null, 'switch', [], null), { kind: 'switch' });
     T.eq(two.monitors, ['DP-1', 'HDMI-1'], 'the record it was given is not changed');
 });
 
@@ -142,7 +136,7 @@ T.run('the record is kept in state.json, read back defensively (Q8)', () => {
             T.writeFile(dir2 + '/state.json', '{"version":1,"slideshowRestore":' + junk + '}');
             const j = new StateManager(dir2);
             j.load();
-            T.eq(Slideshow.cleanRecord(j.getSlideshowRestore(), 'list'), null, 'junk ' + junk + ' restores nothing');
+            T.eq(Slideshow.cleanRecord(j.getSlideshowRestore()), null, 'junk ' + junk + ' restores nothing');
         }
     const old = T.tmpDir('restore-old');
     T.writeFile(old + '/state.json', '{"version":1,"paused":true}');
@@ -277,9 +271,9 @@ function panels(entries, panelsEnabled) {
 const ON_PANEL = ['panel1:left:0:menu@cinnamon.org:0', 'panel1:right:2:' + UUID + ':7'];
 const OFF_PANEL = ['panel1:left:0:menu@cinnamon.org:0', 'panel1:right:2:other@example:7'];
 
-// A Wallshift on Cinnamon 6.8: the real state manager and wallpaper list on the
+// A Wallshift: the real state manager and wallpaper list on the
 // stand-in library, wired as the constructor wires them.
-function applet68(opts) {
+function applet(opts) {
     opts = opts || {};
     const Bg = fakeBg(['DP-1', 'HDMI-1'], opts.mode === undefined ? Mode.MIRROR : opts.mode, opts.slideshow === undefined ? true : opts.slideshow);
     const bl = new BL.BackgroundList(Bg);
@@ -312,7 +306,7 @@ const takeOver = a => {
 };
 
 T.run('the takeover is remembered, with the mode the user had (Q8)', () => {
-    const a = applet68();
+    const a = applet();
     T.eq(a._stateManager.getSlideshowRestore(), null);
     takeOver(a);
     T.eq(a._stateManager.getSlideshowRestore(), { kind: 'list', mode: 'mirror', monitors: ['DP-1', 'HDMI-1'] });
@@ -320,7 +314,7 @@ T.run('the takeover is remembered, with the mode the user had (Q8)', () => {
 });
 
 T.run('removal for good turns the slideshow back on as it was, and forgets the record (Q8)', () => {
-    const a = applet68();
+    const a = applet();
     takeOver(a);
     const l = a.list;
     T.eq(shown(l), [['DP-1', false, 'file:///w/a.jpg'], ['HDMI-1', false, 'file:///w/b.jpg']], 'Wallshift took over');
@@ -337,7 +331,7 @@ T.run('removal for good turns the slideshow back on as it was, and forgets the r
 });
 
 T.run('a reload or an update (Wallshift still on a panel) restores nothing and keeps the record (Q8)', () => {
-    const a = applet68();
+    const a = applet();
     takeOver(a);
     a.list.writes.length = 0;
     panels(ON_PANEL);
@@ -351,14 +345,14 @@ T.run('a reload or an update (Wallshift still on a panel) restores nothing and k
 
 T.run('deleteConfig is not what tells a removal: the panels\' list is (Q8)', () => {
     for (const deleteConfig of [true, false]) {
-        const a = applet68();
+        const a = applet();
         takeOver(a);
         a.list.writes.length = 0;
         panels(ON_PANEL);
         a.on_applet_removed_from_panel(deleteConfig);
         T.eq(a.list.writes, [], 'deleteConfig ' + deleteConfig + ', still on the panel: not a removal');
     }
-    const b = applet68();
+    const b = applet();
     takeOver(b);
     b.list.writes.length = 0;
     panels(OFF_PANEL);
@@ -367,13 +361,13 @@ T.run('deleteConfig is not what tells a removal: the panels\' list is (Q8)', () 
 });
 
 T.run('a panel list that cannot be read is not taken for a removal (Q8)', () => {
-    const a = applet68();
+    const a = applet();
     takeOver(a);
     a.list.writes.length = 0;
     globalThis.global.settings = { get_strv: () => { throw new Error('no settings'); } };
     a.on_applet_removed_from_panel(false);
     T.eq(a.list.writes, []);
-    const b = applet68();
+    const b = applet();
     takeOver(b);
     b.list.writes.length = 0;
     delete globalThis.global.settings;
@@ -382,10 +376,10 @@ T.run('a panel list that cannot be read is not taken for a removal (Q8)', () => 
 });
 
 T.run('a slideshow the user turned back on is theirs: it is not in the record and not touched (Q8)', () => {
-    const a = applet68({ mode: Mode.INDEPENDENT, slideshow: false });
+    const a = applet({ mode: Mode.INDEPENDENT, slideshow: false });
     takeOver(a);                                          // nothing to turn off: no record
     T.eq(a._stateManager.getSlideshowRestore(), null, 'a takeover that switched nothing off records nothing');
-    const b = applet68({ mode: Mode.INDEPENDENT, slideshow: true });
+    const b = applet({ mode: Mode.INDEPENDENT, slideshow: true });
     takeOver(b);
     T.eq(b._stateManager.getSlideshowRestore().monitors, ['DP-1', 'HDMI-1']);
     b.list.userTurnsSlideshow('HDMI-1', true);            // the user, in System Settings: Wallshift pauses it
@@ -399,7 +393,7 @@ T.run('a slideshow the user turned back on is theirs: it is not in the record an
 });
 
 T.run('a slideshow the user turned on and off again themselves is not turned on at removal (Q8)', () => {
-    const a = applet68({ mode: Mode.INDEPENDENT, slideshow: true });
+    const a = applet({ mode: Mode.INDEPENDENT, slideshow: true });
     takeOver(a);
     a.list.userTurnsSlideshow('DP-1', true);
     a.list.userTurnsSlideshow('HDMI-1', true);            // both theirs now
@@ -414,7 +408,7 @@ T.run('a slideshow the user turned on and off again themselves is not turned on 
 
 T.run('after the user chose a slideshow of their own, Wallshift leaves the mode alone, and still restores the rest (Q8)', () => {
     for (const offAgain of [false, true]) {
-        const a = applet68();                                   // mirror mode, slideshow on
+        const a = applet();                                   // mirror mode, slideshow on
         takeOver(a);
         a.list.userTurnsSlideshow('HDMI-1', true);              // the user, in System Settings
         if (offAgain) a.list.userTurnsSlideshow('HDMI-1', false);
@@ -429,18 +423,18 @@ T.run('after the user chose a slideshow of their own, Wallshift leaves the mode 
 });
 
 T.run('a monitor Wallshift takes again does not bring the mode back (Q8)', () => {
-    const a = applet68();
+    const a = applet();
     takeOver(a);
     a.list.userTurnsSlideshow('HDMI-1', true);
     a._stateManager.setMonitorPaused('HDMI-1', false);          // resumed from the menu
     a._backgroundList.apply(AMONS, asgn('/w/a.jpg', '/w/c.jpg'), () => {}, ['DP-1', 'HDMI-1']);
     T.eq(a._stateManager.getSlideshowRestore(), { kind: 'list', mode: null, monitors: ['DP-1', 'HDMI-1'] });
-    T.eq(Slideshow.addToRecord({ kind: 'list', mode: null, monitors: ['DP-1'] }, 'list', ['HDMI-1'], 'mirror').mode, null,
+    T.eq(Slideshow.addToRecord({ kind: 'list', mode: null, monitors: ['DP-1'] }, ['HDMI-1'], 'mirror').mode, null,
         'whatever mode a later takeover reports');
 });
 
 T.run('a monitor resumed in Wallshift after the user\'s slideshow is in the record again (Q8)', () => {
-    const a = applet68({ mode: Mode.INDEPENDENT, slideshow: true });
+    const a = applet({ mode: Mode.INDEPENDENT, slideshow: true });
     takeOver(a);
     a.list.userTurnsSlideshow('HDMI-1', true);
     T.eq(a._stateManager.getSlideshowRestore().monitors, ['DP-1']);
@@ -451,7 +445,7 @@ T.run('a monitor resumed in Wallshift after the user\'s slideshow is in the reco
 
 T.run('a record from before a Cinnamon upgrade, or a broken one, restores nothing, and goes (Q8)', () => {
     for (const junk of [{ kind: 'switch' }, { kind: 'list', monitors: [] }, 'oops', 12, { kind: 'list', monitors: [3] }]) {
-        const a = applet68({ mode: Mode.INDEPENDENT, slideshow: false });
+        const a = applet({ mode: Mode.INDEPENDENT, slideshow: false });
         a.list.load();
         a._stateManager.setSlideshowRestore(junk);
         a.list.writes.length = 0;
@@ -465,7 +459,7 @@ T.run('a record from before a Cinnamon upgrade, or a broken one, restores nothin
 });
 
 T.run('removing Wallshift with no record changes nothing (Q8)', () => {
-    const a = applet68({ mode: Mode.INDEPENDENT, slideshow: false });
+    const a = applet({ mode: Mode.INDEPENDENT, slideshow: false });
     a.list.load();
     a.list.writes.length = 0;
     panels(OFF_PANEL);
@@ -474,11 +468,11 @@ T.run('removing Wallshift with no record changes nothing (Q8)', () => {
 });
 
 T.run('a Wallshift added again after a removal does not replay the old record (Q8)', () => {
-    const a = applet68();
+    const a = applet();
     takeOver(a);
     panels(OFF_PANEL);
     a.on_applet_removed_from_panel(false);
-    const b = applet68({ dir: a._stateDir, mode: Mode.INDEPENDENT, slideshow: false });
+    const b = applet({ dir: a._stateDir, mode: Mode.INDEPENDENT, slideshow: false });
     b.list.load();
     T.eq(b._stateManager.getSlideshowRestore(), null);
     b.list.writes.length = 0;
@@ -487,7 +481,7 @@ T.run('a Wallshift added again after a removal does not replay the old record (Q
 });
 
 T.run('a failure while putting the slideshow back does not stop the applet being torn down (Q8)', () => {
-    const a = applet68();
+    const a = applet();
     takeOver(a);
     a.list.failSave = true;
     panels(OFF_PANEL);
@@ -496,97 +490,30 @@ T.run('a failure while putting the slideshow back does not stop the applet being
     T.eq(a.list.handlers.size, 0);
 });
 
-// ── Cinnamon 6.6: the one switch ───────────────────────────────────────────────
-
-const settings = () => new Gio.Settings({ schema_id: 'org.cinnamon.desktop.background.slideshow' });
-const KEY = 'slideshow-enabled';
-
-function applet66(opts) {
-    opts = opts || {};
-    const a = Object.create(WallshiftApplet.prototype);
-    a._uuid = UUID;
-    a._metadata = { uuid: UUID };
-    a._destroyed = false;
-    a._timerId = null;
-    a._carouselManager = null;
-    a._compositeInProgress = false;
-    a._stateDir = opts.dir || T.tmpDir('restore-applet66');
-    a._stateManager = new StateManager(a._stateDir);
-    a._stateManager.load();
-    a._monitorManager = { getMonitors: () => AMONS, destroy() {} };
-    a._monitorConfig = { monitors: {} };
-    a._globalFolder = '/w';
-    a._syncMode = false;
-    a._backgroundList = null;
-    a._slideshow = new Slideshow.LegacySlideshow(() => a._onLegacySlideshowOn());
-    a._compositor = { compose: (m, as, cb) => cb(null, '/c/current_wallpaper_0.jpg', 'spanned') };
-    a._applyWallpaper = () => {};
-    a._wallpaperChanged = () => {};
-    a._checkPending = () => {};
-    a._updateTooltip = () => {};
-    return a;
-}
-
-T.run('on Cinnamon 6.6 removal for good turns the one switch back on; a reload does not (Q8)', () => {
-    settings().set_boolean(KEY, true);
-    const a = applet66();
-    a._compose(AMONS, {}, false, null);                  // the takeover
-    T.eq(settings().get_boolean(KEY), false, 'Wallshift turned it off');
-    T.eq(a._stateManager.getSlideshowRestore(), { kind: 'switch' });
+T.run('after a reload, the new instance\'s removal puts back what the first one switched off (Q8)', () => {
+    const a = applet();
+    takeOver(a);
     panels(ON_PANEL);
     a.on_applet_removed_from_panel(false);               // a reload
-    T.eq(settings().get_boolean(KEY), false, 'a reload leaves it off');
-    const b = applet66({ dir: a._stateDir });
-    T.eq(b._stateManager.getSlideshowRestore(), { kind: 'switch' }, 'and the record is still there');
+    const b = applet({ dir: a._stateDir, mode: Mode.INDEPENDENT, slideshow: false });
+    b.list.load();
+    b.list.writes.length = 0;
     panels(OFF_PANEL);
     b.on_applet_removed_from_panel(false);               // a removal
-    T.eq(settings().get_boolean(KEY), true, 'turned back on');
-    const c = new StateManager(a._stateDir);
-    c.load();
-    T.eq(c.getSlideshowRestore(), null, 'record forgotten');
-    settings().set_boolean(KEY, false);
+    T.eq(b.list.writes, ['save', 'mode ' + Mode.MIRROR]);
+    T.eq(b.list.saved[b.list.saved.length - 1].map(s => s[1]), [true, true], 'turned back on');
 });
 
-T.run('on Cinnamon 6.6 a slideshow the user turned on, or a switch that was never ours, is left as it is (Q8)', () => {
-    settings().set_boolean(KEY, true);
-    const a = applet66();
-    a._compose(AMONS, {}, false, null);
-    settings().set_boolean(KEY, true);                   // the user: Wallshift pauses every monitor...
-    T.eq(a._stateManager.getSlideshowRestore(), null, '...and the record is dropped: it is the user\'s slideshow now');
-    settings().set_boolean(KEY, false);                  // ...which the user turns off again
-    panels(OFF_PANEL);
-    a.on_applet_removed_from_panel(false);
-    T.eq(settings().get_boolean(KEY), false, 'not turned on by the removal');
-
-    settings().set_boolean(KEY, false);
-    const b = applet66();
-    panels(OFF_PANEL);
-    b.on_applet_removed_from_panel(false);
-    T.eq(settings().get_boolean(KEY), false, 'no record: off stays off');
-});
-
-T.run('on Cinnamon 6.6 a record of the 6.8 kind restores nothing (Q8)', () => {
-    settings().set_boolean(KEY, false);
-    const a = applet66();
-    a._stateManager.setSlideshowRestore({ kind: 'list', mode: 'mirror', monitors: ['DP-1'] });
-    panels(OFF_PANEL);
-    a.on_applet_removed_from_panel(false);
-    T.eq(settings().get_boolean(KEY), false);
-});
-
-T.run('the 6.6 switch can be put back on once, and not when it is on already (Q8)', () => {
-    settings().set_boolean(KEY, false);
-    const sl = new Slideshow.LegacySlideshow(() => {});
-    T.eq(sl.turnOn(), true);
-    T.eq(settings().get_boolean(KEY), true);
-    T.eq(sl.turnOn(), false, 'on already: not Wallshift\'s to touch');
-    sl.destroy();
-    T.eq(sl.turnOn(), false, 'after destroy()');
-    settings().set_boolean(KEY, false);
+T.run('a {kind: switch} record left by an older Wallshift is replaced at the next takeover (Q8)', () => {
+    const a = applet();
+    a._stateManager.setSlideshowRestore({ kind: 'switch' });
+    takeOver(a);
+    T.eq(a._stateManager.getSlideshowRestore(), { kind: 'list', mode: 'mirror', monitors: ['DP-1', 'HDMI-1'] });
+    a._backgroundList.destroy();
 });
 
 T.run('deleting the panel Wallshift is on is a removal: the panel is gone from panels-enabled, the entry stays (Q8)', () => {
-    const a = applet68();
+    const a = applet();
     takeOver(a);
     a.list.writes.length = 0;
     panels(ON_PANEL, ['2:0:top']);                      // panel 1 was deleted; Cinnamon leaves Wallshift's entry
@@ -599,7 +526,7 @@ T.run('deleting the panel Wallshift is on is a removal: the panel is gone from p
 
 T.run('a panel still in panels-enabled is not deleted: a moved panel or one whose monitor is unplugged restores nothing (Q8)', () => {
     for (const [what, list] of [['unplugged monitor', ['1:3:bottom']], ['moved', ['1:0:top']], ['other panels too', ['2:0:top', '1:1:left']]]) {
-        const a = applet68();
+        const a = applet();
         takeOver(a);
         a.list.writes.length = 0;
         panels(ON_PANEL, list);
@@ -613,7 +540,7 @@ T.run('a panel still in panels-enabled is not deleted: a moved panel or one whos
 
 T.run('if panels-enabled or the entry cannot be read, it is not a removal (Q8)', () => {
     for (const [what, entries, mk] of [['panels-enabled unreadable', ON_PANEL, 'panels'], ['entry not understood', ['x:right:2:' + UUID + ':7'], 'ok']]) {
-        const a = applet68();
+        const a = applet();
         takeOver(a);
         a.list.writes.length = 0;
         panels(entries, ['2:0:top']);
@@ -624,7 +551,7 @@ T.run('if panels-enabled or the entry cannot be read, it is not a removal (Q8)',
 });
 
 T.run('a restore that fails was tried, and the applet is torn down all the same (Q8)', () => {
-    const a = applet68();
+    const a = applet();
     takeOver(a);
     const l = a.list;
     let tried = 0;
@@ -644,10 +571,8 @@ T.run('a restore that fails was tried, and the applet is torn down all the same 
 
 T.run('the notices that Wallshift turned the slideshow off say that removing Wallshift turns it back on (Q8)', () => {
     const tail = ' Removing Wallshift turns it back on.';
-    T.ok(Slideshow.turnedOffText(['A (DP-1)'], false).endsWith('on A (DP-1).' + tail), '6.8: ' + Slideshow.turnedOffText(['A (DP-1)'], false));
-    T.ok(Slideshow.turnedOffText([], true).endsWith('slideshow.' + tail), '6.6: ' + Slideshow.turnedOffText([], true));
-    T.ok(!Slideshow.pausedText(['A (DP-1)'], false).includes('Removing Wallshift'), 'the paused notice is as it was');
-    T.ok(!Slideshow.pausedText([], true).includes('Removing Wallshift'), 'and on 6.6');
+    T.ok(Slideshow.turnedOffText(['A (DP-1)']).endsWith('on A (DP-1).' + tail), Slideshow.turnedOffText(['A (DP-1)']));
+    T.ok(!Slideshow.pausedText(['A (DP-1)']).includes('Removing Wallshift'), 'the paused notice is as it was');
 });
 
 delete globalThis.global.settings;

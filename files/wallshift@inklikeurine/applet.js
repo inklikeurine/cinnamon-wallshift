@@ -136,21 +136,16 @@ class WallshiftApplet extends Applet.IconApplet {
 
         let toolPath = metadata.path + '/imagetool.py';
         this._compositor = new Compositor(this._cacheDir, toolPath);
-        // Cinnamon 6.8 and newer: each monitor gets its own image through
-        // Cinnamon's wallpaper library. Cinnamon 6.6 has none: the composite.
+        // Each monitor gets its own image through Cinnamon's wallpaper library.
         let bgLibrary = BackgroundListModule.findLibrary();
         this._backgroundList = bgLibrary ? new BackgroundListModule.BackgroundList(bgLibrary) : null;
         // Cinnamon's own slideshow is turned off on the monitors Wallshift rotates
-        // (Slideshow.js, Q7). 6.8 has one switch per monitor, kept in the wallpaper
-        // list; 6.6 has one switch for all of them.
-        this._slideshow = null;
+        // (Slideshow.js, Q7): one switch per monitor, kept in the wallpaper list.
         if (this._backgroundList) {
             this._backgroundList.managedNow     = () => this._monitorManager
                 ? this._managedNames(this._monitorManager.getMonitors()) : [];
             this._backgroundList.onSlideshowOff = (names, mode) => this._onSlideshowOff(names, mode);
             this._backgroundList.onSlideshowOn  = names => this._onSlideshowOn(names);
-        } else {
-            this._slideshow = new Slideshow.LegacySlideshow(() => this._onLegacySlideshowOn());
         }
 
         // ── Carousel ───────────────────────────────────────────────────────────
@@ -730,15 +725,9 @@ class WallshiftApplet extends Applet.IconApplet {
     }
 
     // Core async pipeline: set the wallpaper → save state → notify.
-    // Cinnamon 6.8+: each monitor's own image (BackgroundList.js).
-    // Cinnamon 6.6:  one composite across every monitor (Compositor.js).
+    // Each monitor's own image (BackgroundList.js); without that list, one
+    // composite across every monitor (Compositor.js).
     _compose(monitors, assignments, isNewChange, monitorImages) {
-        // Cinnamon 6.6 turns its slideshow off whenever the wallpaper key is written
-        // by anyone else. With the slideshow on and nothing of Wallshift's to rotate
-        // (every monitor paused or disabled, which is how it keeps out of the way of a
-        // slideshow the user turned on), a write would silently end that slideshow.
-        if (this._slideshow && this._slideshow.isOn() && this._managedNames(monitors).length === 0) return;
-
         this._compositeInProgress = true;
 
         if (this._backgroundList) {
@@ -758,15 +747,8 @@ class WallshiftApplet extends Applet.IconApplet {
 
             if (err) {
                 Utils.error('Compositor failed: ' + err.message);
-            } else if (this._slideshow && this._slideshow.isOn() && this._managedNames(monitors).length === 0) {
-                // The slideshow was turned on, and every monitor paused, while the composite
-                // was being built: writing it would end that slideshow.
             } else {
-                // The one slideshow switch goes off just before the new picture.
-                let tookOver = this._slideshow && this._managedNames(monitors).length > 0 &&
-                               this._slideshow.turnOff();
                 this._applyWallpaper(outputPath, pictureOptions);
-                if (tookOver) this._onSlideshowOff(null);
                 this._wallpaperChanged(monitors, assignments, isNewChange, monitorImages);
             }
 
@@ -792,36 +774,24 @@ class WallshiftApplet extends Applet.IconApplet {
         });
     }
 
-    // A change just turned Cinnamon's slideshow off (on `connectors`; null on 6.6,
-    // where it is one switch for every monitor). Said once, when it happens, and
-    // remembered, to put back if Wallshift is removed (_restoreSlideshow, Q8).
-    // mode: the background mode the user had, when this change left it (6.8).
+    // A change just turned Cinnamon's slideshow off on `connectors`. Said once, when
+    // it happens, and remembered, to put back if Wallshift is removed
+    // (_restoreSlideshow, Q8). mode: the background mode the user had, when this
+    // change left it.
     _onSlideshowOff(connectors, mode) {
         if (this._destroyed) return;
         this._rememberSlideshow(connectors, mode || null);
-        this._notify(_('Wallshift'), Slideshow.turnedOffText(connectors ? this._monitorLabels(connectors) : [], !connectors));
+        this._notify(_('Wallshift'), Slideshow.turnedOffText(this._monitorLabels(connectors)));
     }
 
-    // The user turned Cinnamon's slideshow back on for monitors Wallshift rotates
-    // (6.8). Wallshift does not fight it: those monitors are paused.
+    // The user turned Cinnamon's slideshow back on for monitors Wallshift rotates.
+    // Wallshift does not fight it: those monitors are paused.
     _onSlideshowOn(connectors) {
         if (this._destroyed || !this._stateManager) return;
         this._forgetSlideshow(connectors);          // theirs now: nothing of ours to put back there
         for (let c of connectors) this._stateManager.setMonitorPaused(c, true);
         this._updateTooltip();
-        this._notify(_('Wallshift'), Slideshow.pausedText(this._monitorLabels(connectors), false));
-    }
-
-    // The same on 6.6, where the one switch covers every monitor: all the monitors
-    // Wallshift rotates are paused.
-    _onLegacySlideshowOn() {
-        if (this._destroyed || !this._stateManager || !this._monitorManager) return;
-        let names = this._managedNames(this._monitorManager.getMonitors());
-        if (!names.length) return;
-        this._forgetSlideshow(null);
-        for (let c of names) this._stateManager.setMonitorPaused(c, true);
-        this._updateTooltip();
-        this._notify(_('Wallshift'), Slideshow.pausedText([], true));
+        this._notify(_('Wallshift'), Slideshow.pausedText(this._monitorLabels(connectors)));
     }
 
     // ── Removing Wallshift puts the slideshow back (Q8) ───────────────────────────
@@ -829,27 +799,21 @@ class WallshiftApplet extends Applet.IconApplet {
     // What Wallshift turned off is kept in state.json (Slideshow.js says what);
     // when Wallshift is removed for good, only that is turned back on.
 
-    // The kind of record this Cinnamon takes: the 6.8 wallpaper list, or 6.6's switch.
-    _slideshowKind() {
-        return this._backgroundList ? Slideshow.KIND_LIST : Slideshow.KIND_SWITCH;
-    }
-
     // Keeping the record is a courtesy for later: if it fails, the notice and the
     // pause that go with it still happen.
     _rememberSlideshow(connectors, mode) {
         try {
-            let kind = this._slideshowKind();
-            let old = Slideshow.cleanRecord(this._stateManager.getSlideshowRestore(), kind);
-            this._stateManager.setSlideshowRestore(Slideshow.addToRecord(old, kind, connectors || [], mode));
+            let old = Slideshow.cleanRecord(this._stateManager.getSlideshowRestore());
+            this._stateManager.setSlideshowRestore(Slideshow.addToRecord(old, connectors, mode));
         } catch (e) {
             Utils.warn('Could not keep a record of the slideshow Wallshift turned off: ' + e.message);
         }
     }
 
-    // The user turned the slideshow on again on these connectors (null: on 6.6).
+    // The user turned the slideshow on again on these connectors.
     _forgetSlideshow(connectors) {
         try {
-            let rec = Slideshow.cleanRecord(this._stateManager.getSlideshowRestore(), this._slideshowKind());
+            let rec = Slideshow.cleanRecord(this._stateManager.getSlideshowRestore());
             if (rec) this._stateManager.setSlideshowRestore(Slideshow.dropFromRecord(rec, connectors));
         } catch (e) {
             Utils.warn('Could not update the record of the slideshow Wallshift turned off: ' + e.message);
@@ -883,24 +847,21 @@ class WallshiftApplet extends Applet.IconApplet {
 
     // On a removal for good: turn back on what Wallshift turned off, if the record
     // says so, then forget the record, so a Wallshift added later starts clean.
-    // Anything odd (no record, a record from the other kind of Cinnamon, a monitor
-    // that has gone, a slideshow already on again) restores nothing, quietly.
+    // Anything odd (no record, a record of another kind, a monitor that has gone,
+    // a slideshow already on again) restores nothing, quietly.
     _restoreSlideshow() {
         try {
-            let rec = Slideshow.cleanRecord(this._stateManager.getSlideshowRestore(), this._slideshowKind());
+            let rec = Slideshow.cleanRecord(this._stateManager.getSlideshowRestore());
             this._stateManager.setSlideshowRestore(null);
-            if (!rec) return;
-            if (this._backgroundList) this._backgroundList.restoreSlideshow(rec.monitors, rec.mode);
-            else if (this._slideshow) this._slideshow.turnOn();
+            if (rec && this._backgroundList) this._backgroundList.restoreSlideshow(rec.monitors, rec.mode);
         } catch (e) {
             Utils.warn('Could not turn Cinnamon\'s slideshow back on: ' + e.message);
         }
     }
 
-    // Is Cinnamon's slideshow running on this monitor? (On 6.6: on at all.)
+    // Is Cinnamon's slideshow running on this monitor?
     _slideshowOn(name) {
-        if (this._backgroundList) return !!this._backgroundList.hasSlideshow(name);
-        return !!(this._slideshow && this._slideshow.isOn());
+        return !!(this._backgroundList && this._backgroundList.hasSlideshow(name));
     }
 
     // A monitor was resumed in Wallshift. If Cinnamon's slideshow is on there
@@ -928,7 +889,7 @@ class WallshiftApplet extends Applet.IconApplet {
         let shown = {};
         for (let mon of monitors) {
             let asgn = assignments[mon.name];
-            // 6.8: a monitor still running Cinnamon's slideshow was not written to.
+            // A monitor still running Cinnamon's slideshow was not written to.
             if (asgn && !(this._backgroundList && this._backgroundList.hasSlideshow(mon.name)))
                 shown[mon.name] = asgn.path;
         }
@@ -1017,7 +978,7 @@ class WallshiftApplet extends Applet.IconApplet {
         let assignments = Rotation.fromHistory(this._rotationView(), monitors, entry);
         if (Object.keys(assignments).length === 0) return;
         // A monitor the entry has no picture for (or whose file has gone) keeps
-        // its own; 6.6's composite would otherwise leave it black.
+        // its own.
         this._compose(monitors,
             Object.assign(this._restoreAssignments(monitors), assignments), false, null);
     }
@@ -1469,14 +1430,10 @@ class WallshiftApplet extends Applet.IconApplet {
             this._monitorConfigMonitor = null;
         }
         this._bgSettings = null;         // no signals on it; just let it go
-        if (this._removedForGood()) this._restoreSlideshow();   // before the list and the switch are let go
-        if (this._backgroundList) {      // Cinnamon 6.8 wallpaper list: signals, wait timer
+        if (this._removedForGood()) this._restoreSlideshow();   // before the list is let go
+        if (this._backgroundList) {      // wallpaper list: signals, wait timer
             this._backgroundList.destroy();
             this._backgroundList = null;
-        }
-        if (this._slideshow) {           // Cinnamon 6.6: the slideshow switch's signal
-            this._slideshow.destroy();
-            this._slideshow = null;
         }
         if (this._folderWatcher) {       // file monitors, walks, settle and poll timers
             this._folderWatcher.destroy();

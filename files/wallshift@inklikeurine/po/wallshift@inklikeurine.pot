@@ -429,26 +429,14 @@ msgstr ""
 msgid "Add Wallshift to a panel to set its keyboard shortcuts."
 msgstr ""
 
-#: modules/Slideshow.js:50
-msgid ""
-"Wallshift turned off Cinnamon’s slideshow. Removing Wallshift turns it back "
-"on."
-msgstr ""
-
-#: modules/Slideshow.js:51
+#: modules/Slideshow.js:41
 #, javascript-format
 msgid ""
 "Wallshift turned off Cinnamon’s slideshow on %s. Removing Wallshift turns it "
 "back on."
 msgstr ""
 
-#: modules/Slideshow.js:56
-msgid ""
-"Cinnamon’s slideshow is on, so Wallshift paused rotation. Resume a monitor "
-"in the Wallshift menu."
-msgstr ""
-
-#: modules/Slideshow.js:58
+#: modules/Slideshow.js:46
 #, javascript-format
 msgid ""
 "Cinnamon’s slideshow is on for %s, so Wallshift paused that monitor. Resume "

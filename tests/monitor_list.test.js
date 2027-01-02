@@ -1,9 +1,8 @@
-// Where the monitor list comes from (0.4.0).
-//   - Cinnamon 6.8: the names from Cinnamon's wallpaper list, geometry and primary
-//     from the window manager. GDK is not there yet at a Wayland login.
-//   - Cinnamon 6.6: GDK, which learns of a change after Cinnamon has announced it.
+// Where the monitor list comes from (0.4.0): the names from Cinnamon's wallpaper
+// list, geometry and primary from the window manager. GDK is not asked: it is not
+// there yet at a Wayland login.
 // MonitorManager.js is evaluated the way Cinnamon's loader would, with stand-ins
-// for GDK, the window manager and CinnamonBg; BackgroundList.js is the real one.
+// for the window manager and CinnamonBg; BackgroundList.js is the real one.
 // Then: after a change, a monitor that never had a picture gets one.
 imports.searchPath.unshift(ARGV[1]);
 const T = imports.lib;
@@ -26,32 +25,16 @@ const mon = (name, x, width, height, primary) => ({ name, x, y: 0, width, height
 const DP   = mon('DP-1', 0, 2560, 1440, true);
 const HDMI = mon('HDMI-1', 2560, 1920, 1080);
 
-// One machine: what the window manager, Cinnamon's wallpaper list and GDK each
-// see right now. Each is changed on its own, as they are in Cinnamon.
+// One machine: what the window manager and Cinnamon's wallpaper list each see
+// right now. Each is changed on its own, as they are in Cinnamon.
 function machine(o) {
     const m = {
         wm: o.wm || [],             // in the window manager's order
         list: o.list || [],         // the wallpaper list's entries: { connector, index, width, … }
-        gdk: o.gdk === undefined ? null : o.gdk,   // null: no display
         wayland: !!o.wayland,
         layout: new Signals(),
-        screen: new Signals(),
         bg: new Signals(),
         gdkAsked: 0,
-    };
-    m.Gdk = {
-        Display: { get_default() {
-            m.gdkAsked++;
-            return m.gdk && {
-                get_n_monitors: () => m.gdk.length,
-                get_monitor: i => ({
-                    get_connector: () => m.gdk[i].name,
-                    get_geometry: () => m.gdk[i],
-                    is_primary: () => m.gdk[i].primary,
-                }),
-            };
-        } },
-        Screen: { get_default() { m.gdkAsked++; return m.gdk && m.screen; } },
     };
     m.Meta = {
         // Mirrored monitors are given the same `slot`: one place for both.
@@ -91,29 +74,32 @@ function listOf(mons, scaled) {
 function load(m) {
     globalThis.global.display = m.display;
     const fakeImports = {
-        gi: new Proxy({}, { get: (_t, k) => ({ Gdk: m.Gdk, Meta: m.Meta })[k] || imports.gi[k] }),
+        gi: new Proxy({}, { get: (_t, k) => {
+            if (k === 'Gdk') m.gdkAsked++;
+            return k === 'Meta' ? m.Meta : imports.gi[k];
+        } }),
         ui: { main: { layoutManager: m.layout } },
     };
     return new Function('require', 'imports', "'use strict';" + T.readFile(appletDir + '/modules/MonitorManager.js') +
         '\n;return MonitorManager;')(require, fakeImports);
 }
 
-// A started MonitorManager and what it told the applet. legacy: Cinnamon 6.6.
-function start(m, legacy) {
+// A started MonitorManager and what it told the applet. noLibrary: CinnamonBg is missing.
+function start(m, noLibrary) {
     const MonitorManager = load(m);
     const told = { ready: [], changed: [] };
     const names = list => list.map(x => x.name);
-    const wallpapers = legacy ? null : new BL.BackgroundList(m.Bg, 1);
+    const wallpapers = noLibrary ? null : new BL.BackgroundList(m.Bg, 1);
     const manager = new MonitorManager({ onMonitorsChanged: list => told.changed.push(names(list)) }, wallpapers);
     manager.init(list => told.ready.push(names(list)), 30, false);
     return { manager, told, wallpapers, seen: () => manager.getMonitors() };
 }
 const facts = list => list.map(x => [x.name, x.x, x.y, x.width, x.height, x.primary]);
 
-// ── Cinnamon 6.8 ───────────────────────────────────────────────────────────────
+// ── The list ───────────────────────────────────────────────────────────────────
 
-T.run('6.8, Wayland login: no GDK display and no list yet; it loads, then takes the list', () => {
-    const m = machine({ wm: [DP, HDMI], wayland: true, gdk: null });
+T.run('Wayland login: no list yet; it loads, then takes the list', () => {
+    const m = machine({ wm: [DP, HDMI], wayland: true });
     const s = start(m);
     T.eq(s.told.ready, [], 'nothing is known yet');
     T.eq(s.seen(), [], 'and nothing is made up');
@@ -126,12 +112,12 @@ T.run('6.8, Wayland login: no GDK display and no list yet; it loads, then takes 
     T.ok(src.includes('new MonitorManager(this, this._backgroundList)'), 'the applet hands the list over');
 });
 
-T.run('6.8: a list that is already loaded is ready at once', () => {
-    const s = start(machine({ wm: [DP], list: listOf([DP]), gdk: null }));
+T.run('a list that is already loaded is ready at once', () => {
+    const s = start(machine({ wm: [DP], list: listOf([DP]) }));
     T.eq(s.told.ready, [['DP-1']]);
 });
 
-T.run('6.8: plugged in, the new monitor is taken when the wallpaper list has it', () => {
+T.run('plugged in, the new monitor is taken when the wallpaper list has it', () => {
     const m = machine({ wm: [DP], list: listOf([DP]) });
     const s = start(m);
     m.wm = [DP, HDMI];
@@ -144,7 +130,7 @@ T.run('6.8: plugged in, the new monitor is taken when the wallpaper list has it'
     T.eq(s.told.changed.length, 1, 'nothing changed, nothing told');
 });
 
-T.run('6.8: unplugged, or the primary moved, the old list is not passed on', () => {
+T.run('unplugged, or the primary moved, the old list is not passed on', () => {
     const m = machine({ wm: [DP, HDMI], list: listOf([DP, HDMI]) });
     const s = start(m);
     const second = mon('HDMI-1', 0, 1920, 1080, true);
@@ -156,13 +142,13 @@ T.run('6.8: unplugged, or the primary moved, the old list is not passed on', () 
     T.eq(s.told.changed, [['HDMI-1']]);
 });
 
-T.run('6.8: sizes are the window manager\'s, and the primary comes first', () => {
+T.run('sizes are the window manager\'s, and the primary comes first', () => {
     const left = mon('HDMI-1', 0, 1920, 1080), main = mon('DP-1', 1920, 2560, 1440, true);
     const s = start(machine({ wm: [main, left], list: listOf([main, left], 2) }));
     T.eq(facts(s.seen()), [['DP-1', 1920, 0, 2560, 1440, true], ['HDMI-1', 0, 0, 1920, 1080, false]]);
 });
 
-T.run('6.8: mirrored monitors are both listed on X11, one on Wayland, as before', () => {
+T.run('mirrored monitors are both listed on X11, one on Wayland, as before', () => {
     const a = Object.assign({}, DP, { slot: 'one' }), b = Object.assign({}, DP, { name: 'HDMI-1', slot: 'one' });
     const x11 = start(machine({ wm: [a, b], list: listOf([a, b]) }));
     T.eq(facts(x11.seen()).map(f => [f[0], f[5]]), [['DP-1', true], ['HDMI-1', false]]);
@@ -170,7 +156,7 @@ T.run('6.8: mirrored monitors are both listed on X11, one on Wayland, as before'
     T.eq(facts(wl.seen()).map(f => [f[0], f[5]]), [['DP-1', true]]);
 });
 
-T.run('6.8: no monitor for a moment keeps the list; destroy releases every signal', () => {
+T.run('no monitor for a moment keeps the list; destroy releases every signal', () => {
     const m = machine({ wm: [DP], list: listOf([DP]) });
     const s = start(m);
     m.wm = []; m.list = [];
@@ -181,10 +167,10 @@ T.run('6.8: no monitor for a moment keeps the list; destroy releases every signa
     T.eq(s.told.changed, [['DP-1']], 'only Refresh Monitors spoke, with the list from before');
     s.manager.destroy();
     s.wallpapers.destroy();
-    T.eq([m.layout.handlers.size, m.bg.handlers.size, m.screen.handlers.size], [0, 0, 0]);
+    T.eq([m.layout.handlers.size, m.bg.handlers.size], [0, 0]);
 });
 
-T.run('6.8: removing the applet releases every signal, the wallpaper list let go first', () => {
+T.run('removing the applet releases every signal, the wallpaper list let go first', () => {
     const m = machine({ wm: [DP], list: listOf([DP]) });
     const s = start(m);
     const a = Object.create(WallshiftApplet.prototype);
@@ -197,31 +183,14 @@ T.run('6.8: removing the applet releases every signal, the wallpaper list let go
     T.eq([m.layout.handlers.size, m.bg.handlers.size], [0, 0]);
 });
 
-// ── Cinnamon 6.6 ───────────────────────────────────────────────────────────────
-
-T.run('6.6: GDK is behind Cinnamon\'s signal; its own signal brings the new list', () => {
-    const m = machine({ wm: [DP], gdk: [DP] });
+T.run('without Cinnamon\'s wallpaper library, starting throws nothing and reports no monitor', () => {
+    const m = machine({ wm: [DP] });
     const s = start(m, true);
-    T.eq(s.told.ready, [['DP-1']]);
-    m.layout.emit('monitors-changed');          // GDK still has one monitor
-    T.eq(s.told.changed, []);
-    m.gdk = [DP, HDMI];
-    m.screen.emit('monitors-changed');
-    T.eq(s.told.changed, [['DP-1', 'HDMI-1']], 'told without Refresh Monitors');
-    m.gdk = [DP];
-    m.screen.emit('monitors-changed');
-    T.eq(s.told.changed, [['DP-1', 'HDMI-1'], ['DP-1']], 'and when it is unplugged');
-    s.manager.destroy();
-    T.eq([m.layout.handlers.size, m.screen.handlers.size], [0, 0]);
-});
-
-T.run('6.6: no GDK display at startup throws nothing, and it catches up on the signal', () => {
-    const m = machine({ wm: [DP], gdk: null });
-    const s = start(m, true);
-    T.eq(s.told.ready, []);
-    m.gdk = [DP];
     m.layout.emit('monitors-changed');
-    T.eq(s.told.ready, [['DP-1']]);
+    s.manager.refresh();
+    T.eq([s.told.ready, s.seen(), m.gdkAsked], [[], [], 0]);
+    s.manager.destroy();
+    T.eq(m.layout.handlers.size, 0);
 });
 
 // ── A monitor that never had a picture ─────────────────────────────────────────

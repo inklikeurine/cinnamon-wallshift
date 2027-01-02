@@ -1,10 +1,9 @@
-// BackgroundList.js — Sets each monitor's wallpaper on Cinnamon 6.8 and newer.
+// BackgroundList.js — Sets each monitor's wallpaper.
 //
 // Cinnamon 6.8 draws wallpapers itself, one picture per monitor, through its
 // CinnamonBg library (the same one its Backgrounds settings use). Wallshift puts
 // that library in its "independent" mode, one entry per monitor, and gives each
 // monitor's entry the original image file and its fit. No composite is built.
-// On Cinnamon 6.6 the library does not exist; Compositor.js is used instead.
 //
 // The list loads asynchronously: it is empty until Cinnamon reports the monitors,
 // about a second after it is made, and switching the mode rebuilds it, again
@@ -32,7 +31,7 @@ const Utils = require('./modules/Utils');   // relative to the applet dir, as in
 
 const READY_TIMEOUT_SECONDS = 15;
 
-// Wallshift's scaling names → the fit Cinnamon stores (the same as on 6.6).
+// Wallshift's scaling names → the fit Cinnamon stores.
 var PICTURE_OPTIONS = {
     'zoom':    'zoom',
     'fit':     'scaled',
@@ -41,7 +40,7 @@ var PICTURE_OPTIONS = {
     'tile':    'wallpaper'
 };
 
-// Cinnamon's wallpaper library, or null where there is none (Cinnamon 6.6).
+// Cinnamon's wallpaper library, or null where there is none.
 var findLibrary = function() {
     try {
         return imports.gi.CinnamonBg;

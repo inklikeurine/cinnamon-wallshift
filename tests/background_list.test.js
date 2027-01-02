@@ -1,7 +1,6 @@
-// Cinnamon 6.8 wallpapers (0.4.0, Q6): on Cinnamon 6.8 and newer each monitor
-// gets its own original image and fit through Cinnamon's wallpaper library
-// (CinnamonBg), in its one-entry-per-monitor mode; no composite is built. On
-// Cinnamon 6.6, which has no such library, nothing changes.
+// Cinnamon wallpapers (0.4.0, Q6): each monitor gets its own original image and
+// fit through Cinnamon's wallpaper library (CinnamonBg), in its
+// one-entry-per-monitor mode; no composite is built.
 //
 // The library is replaced here by a stand-in that behaves as the real one did in
 // the Mint 27 VM: empty until Cinnamon reports the monitors, a mode switch that
@@ -91,9 +90,9 @@ const asgn = (one, two, scaling) => {
 };
 const shown = l => l.items.map(i => [i.connector, i.picture_uri, i.picture_options]);
 
-// ── The 6.8 part on its own ────────────────────────────────────────────────────
+// ── The list on its own ────────────────────────────────────────────────────────
 
-T.run('on Cinnamon 6.6, where the library is missing, the composite is kept and nothing throws (Q6)', () => {
+T.run('the wallpaper library is found where Cinnamon has it, and asking never throws (Q6)', () => {
     let found;
     try { found = imports.gi.CinnamonBg; } catch (e) { found = null; }
     T.ok(BL.findLibrary() === found, 'the library when Cinnamon has it, otherwise null');

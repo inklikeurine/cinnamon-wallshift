@@ -75,7 +75,6 @@ function applet(opts = {}) {
     const screen = {};
     if (opts.legacy) {
         a._backgroundList = null;
-        a._slideshow = null;
         let composed = null;
         a._compositor = { compose: (m, as, cb) => { composed = as; cb(null, '/composite.jpg', 'spanned'); } };
         // The composite: a monitor nothing was given to is black.

@@ -5,18 +5,16 @@
 // With two or more monitors the switch is the pause of everything, as before.
 //
 // Driven through the applet's own wallpaper pipeline: the real BackgroundList with a
-// stand-in for CinnamonBg (6.8), the real 6.6 switch with GSettings in memory.
+// stand-in for CinnamonBg.
 imports.gi.GLib.setenv('GSETTINGS_BACKEND', 'memory', true);   // before any Gio.Settings: never the real desktop
 imports.searchPath.unshift(ARGV[1]);
 const T = imports.lib;
-const Gio = imports.gi.Gio;
 const appletDir = ARGV[0];
 imports.searchPath.unshift(ARGV[2] + '/support');
 const L = imports.appletLoader;
 const { FakeItem, FakeSection } = L;
 const { WallshiftApplet, require } = L.load(T, appletDir);
 const BL = require('./modules/BackgroundList');
-const Slideshow = require('./modules/Slideshow');
 const Actions = require('./modules/Actions');
 const StateManager = require('./modules/StateManager').StateManager;
 
@@ -24,7 +22,7 @@ const NORMAL = 'wallshift-symbolic', PAUSED = 'wallshift-paused-symbolic';
 const ONE = { name: 'DP-1', displayName: 'ACME 27Q', primary: true };
 const TWO = { name: 'HDMI-1', displayName: 'Contoso U32' };
 
-// Cinnamon 6.8's wallpaper list, loaded, one entry per monitor (independent mode).
+// Cinnamon's wallpaper list, loaded, one entry per monitor (independent mode).
 function fakeBg(connectors) {
     const Mode = { INDEPENDENT: 0, MIRROR: 1, SPANNED: 2 };
     let list = null;
@@ -52,7 +50,7 @@ function fakeBg(connectors) {
     return { Mode, List, get list() { return list; } };
 }
 
-// opts: monitors, sync, legacy (Cinnamon 6.6). a.plug(monitors) changes what is connected.
+// opts: monitors, sync. a.plug(monitors) changes what is connected.
 function fakeApplet(opts) {
     const a = Object.create(WallshiftApplet.prototype);
     let monitors = opts.monitors || [ONE];
@@ -79,20 +77,11 @@ function fakeApplet(opts) {
     a._timerStartedAt = imports.gi.GLib.get_monotonic_time();
     a._startTimer = () => { a._timerId = 1; };
     a._stopTimer = () => { a._timerId = null; };
-    if (opts.legacy) {
-        a._backgroundList = null;
-        a.written = [];
-        a._compositor = { compose: (m, as, cb) => { a.composedFor = as; cb(null, '/c/x.jpg', 'zoom'); } };
-        a._applyWallpaper = () => { a.written.push(a.composedFor['DP-1'].path); };
-        a._slideshow = new Slideshow.LegacySlideshow(() => a._onLegacySlideshowOn());
-    } else {
-        const Bg = fakeBg(monitors.map(m => m.name));
-        a._backgroundList = new BL.BackgroundList(Bg);
-        a._backgroundList.managedNow = () => a._managedNames(monitors);
-        a._backgroundList.onSlideshowOn = names => a._onSlideshowOn(names);
-        a.bg = Bg.list;
-        a._slideshow = null;
-    }
+    const Bg = fakeBg(monitors.map(m => m.name));
+    a._backgroundList = new BL.BackgroundList(Bg);
+    a._backgroundList.managedNow = () => a._managedNames(monitors);
+    a._backgroundList.onSlideshowOn = names => a._onSlideshowOn(names);
+    a.bg = Bg.list;
     a.menu = new FakeSection();
     a.menu.connect = () => {};
     a.menu.close = () => {};
@@ -110,7 +99,7 @@ const shown = a => [switchShows(a), a.iconName, a.tooltip.split('\n')[0].include
 const PAUSED_SHOWN = [true, PAUSED, true], RUNNING_SHOWN = [false, NORMAL, false];
 const pauses = a => [a._stateManager.isPaused(), a._stateManager.isMonitorPaused('DP-1')];
 
-T.run('6.8, one monitor: a slideshow turned on shows on the switch, icon and tooltip; switch off resumes and turns it off', () => {
+T.run('one monitor: a slideshow turned on shows on the switch, icon and tooltip; switch off resumes and turns it off', () => {
     const a = fakeApplet({});
     a._stateManager.setMonitorPaused('HDMI-3', true);          // left from a monitor that is not connected
     T.eq(shown(a), RUNNING_SHOWN, 'rotating');
@@ -127,25 +116,6 @@ T.run('6.8, one monitor: a slideshow turned on shows on the switch, icon and too
     const next = a.bg.items[0].picture_uri;
     Actions.run(a, 'next');
     T.ok(a.bg.items[0].picture_uri !== next, 'Next changes the picture');
-});
-
-T.run('6.6, one monitor: the same with Cinnamon\u2019s one slideshow switch; other monitors\u2019 stored pauses stay', () => {
-    const settings = new Gio.Settings({ schema_id: 'org.cinnamon.desktop.background.slideshow' });
-    settings.set_boolean('slideshow-enabled', false);
-    const a = fakeApplet({ legacy: true });
-    for (const c of ['HDMI-1', 'HDMI-3']) a._stateManager.setMonitorPaused(c, true);   // not connected now
-    settings.set_boolean('slideshow-enabled', true);
-    T.eq(pauses(a), [false, true]);
-    T.eq(shown(a), PAUSED_SHOWN);
-    a.written = [];
-    clickSwitch(a);
-    T.eq(settings.get_boolean('slideshow-enabled'), false, 'the slideshow is off again');
-    T.eq(a.written.length, 1, 'and a new picture is written');
-    T.eq(pauses(a), [false, false]);
-    T.eq(shown(a), RUNNING_SHOWN);
-    T.ok(a._stateManager.isMonitorPaused('HDMI-1') && a._stateManager.isMonitorPaused('HDMI-3'),
-        'the pauses of unconnected monitors are kept');
-    a._slideshow.destroy();
 });
 
 T.run('one monitor: middle-click and the keyboard shortcut go by what the switch shows', () => {
