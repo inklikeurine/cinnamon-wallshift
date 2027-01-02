@@ -7,6 +7,8 @@
 //   view.isPaused(name) → per-monitor pause flag
 //   view.exists(path)   → true when the file is still there
 //   view.slideshowOn(name) → Cinnamon's slideshow is on there (optional)
+//   view.shows(name, path) → Cinnamon's wallpaper list shows that file there
+//                            (needed only for fileActions)
 // and the list of connected monitors ([{ name, ... }]) it should consider.
 //
 // An "assignment" is { path, scaling } — what BackgroundList.apply() consumes.
@@ -33,19 +35,25 @@ var slideshowHasAll = function(view, monitors) {
            monitors.every(m => !view.slot(m.name).enabled || leftToSlideshow(view, m.name));
 };
 
-// May an action on "this image" (Favorite, Trash, open, carousel, this monitor's
-// Next / Previous) be used on this monitor? Only on one Wallshift rotates: it
-// never touches the old picture of a monitor it leaves alone, and a slideshow's
-// picture is not the one Wallshift put there.
+// May this monitor's Next / Previous and carousel be used? Not while a
+// slideshow is on there: a new picture would not show.
 var pictureActions = function(view, name) {
-    return view.slot(name).enabled && !slideshowOn(view, name);
+    return !slideshowOn(view, name);
+};
+
+// May the recorded picture be acted on as the monitor's picture (Favorite,
+// Trash, open in the viewer)? Only when it is what the monitor shows: after a
+// slideshow, or a wallpaper picked in Cinnamon's settings, it is not.
+var fileActions = function(view, name) {
+    let path = view.current(name);
+    return !!path && !slideshowOn(view, name) && view.shows(name, path);
 };
 
 // The monitor the menu's picture rows stand for when every monitor shows the
-// same image: the primary if they can be used there, else the first where they
-// can. With none, the primary, whose rows are then greyed out.
+// same image: one Wallshift rotates (enabled, no slideshow), the primary first.
+// With none, the primary.
 var menuMonitor = function(view, monitors) {
-    let usable = monitors.filter(m => pictureActions(view, m.name));
+    let usable = monitors.filter(m => view.slot(m.name).enabled && !slideshowOn(view, m.name));
     let from = usable.length ? usable : monitors;
     return from.find(m => m.primary) || from[0] || null;
 };

@@ -190,6 +190,7 @@ var CarouselManager = class CarouselManager {
             },
             onFavorite:  () => applet && applet._runAction('favorite', monitorName),
             onTrash:     () => applet && applet._runAction('trash', monitorName),
+            canTrash:    () => !!applet && applet._fileActions(monitorName),
             onClose:     () => this.closeCarousel(monitorName),
         };
     }
@@ -714,6 +715,7 @@ class Carousel {
     // ── Actions ────────────────────────────────────────────────────────────────
 
     _trashCurrent() {
+        if (!this._ctx.canTrash()) return;   // refused: the thumbnail stays
         let idx = this._images.indexOf(this._currentImage);
         if (idx >= 0) {
             this._images.splice(idx, 1);

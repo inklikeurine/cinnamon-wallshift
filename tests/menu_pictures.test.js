@@ -34,7 +34,7 @@ function applet(opts = {}) {
     a._favoritesFolder = '/nonexistent-favs';
     a._monitorManager = { getMonitors: () => opts.monitors || MONS };
     a.slideshow = new Set(opts.slideshow || []);
-    a._backgroundList = { hasSlideshow: n => a.slideshow.has(n), apply: (m, as, cb) => cb(null) };
+    a._backgroundList = { hasSlideshow: n => a.slideshow.has(n), shows: () => true, apply: (m, as, cb) => cb(null) };
     a.history = [];
     a._stateManager = {
         isPaused: () => false,
@@ -101,20 +101,157 @@ T.run('menuMonitor: primary first, and it still names a monitor when none can be
     T.eq(R.menuMonitor(view(['DP-1', 'HDMI-1', 'DP-2']), MONS).name, 'DP-1');
 });
 
-T.run('a monitor disabled in Wallshift: its old picture is out of reach (#55)', () => {
+T.run('a monitor disabled in Wallshift: Next, Previous and the carousel work as before (#55)', () => {
     const a = applet({ disabled: ['HDMI-1'] });
     const sub = rows(a).find(i => i.kind === 'sub' && /HDMI-1/.test(i.text));
-    for (const t of PICTURE_ROWS.concat('Carousel')) T.eq(row(sub.menu.items, t).sensitive, false, t + ' greyed out');
-    for (const id of ['monitor-next', 'monitor-previous', 'favorite', 'trash', 'open-viewer'])
-        T.eq(a._runAction(id, 'HDMI-1'), false, id + ' refused');
-    a._runAction('carousel', 'HDMI-1');
-    a._applyImageToMonitor('HDMI-1', '/w/x.jpg');      // a carousel pick
-    T.eq([a.ran, [...a.open]], [[], []]);
-    a.open.add('HDMI-1');
-    a._runAction('carousel', 'HDMI-1');
-    T.eq([...a.open], [], 'an open one can still be closed');
-    a._runAction('trash', 'DP-1');
-    T.eq(a.ran, [['_trashMonitorImage', 'DP-1']], 'the other monitors work as before');
+    for (const t of PICTURE_ROWS) T.eq(row(sub.menu.items, t).sensitive, true, t);
+    row(sub.menu.items, 'Next Image').handlers.activate();
+    row(sub.menu.items, 'Previous Image').handlers.activate();
+    const c = row(sub.menu.items, 'Carousel');
+    c.state = true;
+    c.handlers.toggled();
+    T.eq([a.ran, [...a.open]],
+        [[['_changeMonitorWallpaper', 'HDMI-1'], ['_navigateMonitorPrevious', 'HDMI-1']], ['HDMI-1']]);
+    a.ran = [];
+    a._applyImageToMonitor('HDMI-1', '/w/x.jpg');      // Previous, or a carousel pick, reaching the wallpaper
+    T.eq(a.ran, [['apply']]);
+});
+
+T.run('the carousel shortcut still refuses a monitor disabled in Wallshift', () => {
+    const a = applet({ disabled: ['HDMI-1'] });
+    a._monitorsReady = true;
+    a._monitorUnderPointer = () => MONS[1];
+    a._onShortcut({ action: 'carousel', monitor: 'pointer' });
+    T.eq([...a.open], []);
+});
+
+// ── Favorite, Trash and the viewer act on the picture on screen ────────────────
+
+const FILE_ROWS = ['Favorite This Image', 'Trash This Image', 'Open in Image Viewer'];
+const uri = path => imports.gi.Gio.File.new_for_path(path).get_uri();
+
+// The real BackgroundList over a stand-in for Cinnamon's, one entry per monitor,
+// with real files. `names`: the file each monitor's picture has.
+function onScreen(names = ['old-a.jpg', 'old-b.jpg']) {
+    const dir = T.tmpDir('screen');
+    const mons = MONS.slice(0, names.length);
+    const a = applet({ monitors: mons });
+    const files = names.map(n => dir + '/' + n);
+    const items = mons.map((m, i) => {
+        T.writeFile(files[i], 'x');
+        return { connector: m.name, picture_uri: uri(files[i]), picture_options: 'zoom', slideshow: false };
+    });
+    const handlers = {};
+    const list = {
+        items, loaded: true, mode: 0,
+        connect: (sig, cb) => { handlers[sig] = cb; return 1; }, disconnect() {},
+        get_monitor_infos: () => (list.loaded ? items.map(i => ({ connector: i.connector })) : []),
+        get_n_items: () => items.length, get_item: i => items[i] || null,
+        get_mode: () => list.mode, set_mode() {}, save() {}, save_pictures() {},
+    };
+    const bl = new BL.BackgroundList({ Mode: { INDEPENDENT: 0, MIRROR: 1, SPANNED: 2 }, List: { new: () => list } });
+    bl.onShownChanged = () => a._onShownChanged();
+    a._backgroundList = bl;
+    const record = Object.fromEntries(mons.map((m, i) => [m.name, files[i]]));
+    a._stateManager.getMonitorRecord = n => ({ currentImage: record[n] });
+    a._stateManager.addTrashedPath = () => {};
+    a._stateManager.setMonitorCurrentImage = (n, p) => { record[n] = p; };
+    delete a._trashMonitorImage;
+    delete a._openImageInViewer;
+    const emit = sig => { if (handlers[sig]) handlers[sig](list); };
+    const exists = p => imports.gi.GLib.file_test(p, imports.gi.GLib.FileTest.EXISTS);
+    return { a, bl, list, items, files, dir, emit, exists, record };
+}
+// `gio trash` stands in as a plain delete of the file it is given.
+function withTrash(fn) {
+    const real = Utils.spawnAsync;
+    Utils.spawnAsync = (argv, cb) => { imports.gi.GLib.unlink(argv[2]); cb(null, '', '', 0); };
+    try { fn(); } finally { Utils.spawnAsync = real; }
+}
+const greyed = a => {
+    const list = rows(a);
+    const sub = list.find(i => i.kind === 'sub');
+    return FILE_ROWS.map(t => !row(sub ? sub.menu.items : list, t).sensitive);
+};
+const ALL = [true, true, true], NONE = [false, false, false];
+
+T.run('slideshow turned off without resuming: Trash leaves Wallshift\'s older picture alone', () => withTrash(() => {
+    const s = onScreen();
+    s.a._stateManager.setMonitorPaused('DP-1', true);
+    s.items[0].slideshow = true;
+    s.emit('config-changed');
+    T.writeFile(s.dir + '/slide.jpg', 'x');
+    s.items[0].picture_uri = uri(s.dir + '/slide.jpg');      // the slideshow's picture
+    s.emit('picture-uri-changed');
+    s.items[0].slideshow = false;                            // turned off in Cinnamon
+    s.emit('config-changed');
+    T.eq(greyed(s.a), ALL);
+    for (const id of ['favorite', 'trash', 'open-viewer']) T.eq(s.a._runAction(id, 'DP-1'), false, id);
+    T.ok(s.exists(s.files[0]), 'the old file is still there');
+}));
+
+T.run('a wallpaper picked by hand in Cinnamon: Trash leaves Wallshift\'s picture alone', () => withTrash(() => {
+    const s = onScreen();
+    T.eq(greyed(s.a), NONE, 'before');
+    s.items[0].picture_uri = uri(s.dir + '/mine.jpg');
+    s.emit('picture-uri-changed');
+    T.eq(s.a._runAction('trash', 'DP-1'), false);
+    T.eq(greyed(s.a), ALL);
+    T.ok(s.exists(s.files[0]), 'the file is still there');
+    T.eq(s.a._runAction('trash', 'HDMI-1'), true, 'the other monitor is not affected');
+    T.ok(!s.exists(s.files[1]));
+}));
+
+T.run('a name with spaces, %, # and non-ASCII letters still matches, however the URI is written', () => withTrash(() => {
+    const s = onScreen(['a b 100% #1 \u00e9\u00fc.jpg']);
+    T.eq(greyed(s.a), NONE);
+    s.items[0].picture_uri = s.items[0].picture_uri.replace('file://', 'file://localhost').replace(/%C3%A9/, '%c3%a9');
+    T.eq(greyed(s.a), NONE, 'another spelling of the same file');
+    T.eq(s.a._runAction('trash', 'DP-1'), true);
+    T.ok(!s.exists(s.files[0]));
+}));
+
+T.run('a wallpaper list that cannot be read refuses', () => withTrash(() => {
+    const cases = {
+        'not loaded':     s => { s.list.loaded = false; },
+        'a write waiting': s => { s.list.mode = 1; s.bl.apply(MONS, {}, () => {}); },
+        'no entry':       s => { s.items[0].connector = ''; },
+        'no picture':     s => { s.items[0].picture_uri = ''; },
+    };
+    for (const [what, spoil] of Object.entries(cases)) {
+        const s = onScreen();
+        spoil(s);
+        T.eq(s.a._runAction('trash', 'DP-1'), false, what);
+        T.ok(s.exists(s.files[0]), what + ': the file is still there');
+        s.bl.destroy();
+    }
+}));
+
+T.run('an open menu follows a pick made in Cinnamon, and a finished write', () => {
+    const s = onScreen();
+    s.a.menu.isOpen = true;
+    const seen = [];
+    s.a._updateMenuState = () => seen.push(s.a._fileActions('DP-1'));
+    s.emit('picture-uri-changed');
+    seen.length = 0;
+    s.items[0].picture_uri = uri(s.dir + '/mine.jpg');
+    s.emit('picture-uri-changed');
+    T.eq(seen, [false], 'greyed by the pick');
+    // Wallshift's own write, while the list waits: the menu is redrawn once it is done.
+    seen.length = 0;
+    delete s.a._applyImages;
+    s.a._wallpaperChanged = (_m, as) => s.a._stateManager.setMonitorCurrentImage('DP-1', as['DP-1'].path);
+    s.a._checkPending = () => {};
+    s.list.loaded = false;
+    s.a._applyImages(MONS.slice(0, 2), { 'DP-1': { path: s.files[0], scaling: 'zoom' } }, false, null);
+    s.list.loaded = true;
+    s.emit('monitors-changed');
+    T.eq(seen[seen.length - 1], true, 'usable again');
+});
+
+T.run('the list\'s pictures are watched', () => {
+    const ctor = L.load(T, ARGV[0]).src;
+    T.ok(/_backgroundList\.onShownChanged\s*=/.test(ctor), 'wired');
 });
 
 // ── #49 ────────────────────────────────────────────────────────────────────────
@@ -168,7 +305,7 @@ T.run('an open carousel closes when the slideshow comes on, and an open menu is 
         get_monitor_infos: () => [], get_n_items: () => 1, get_item: () => item,
     }) } });
     a._backgroundList = bl;
-    bl.onSlideshowChanged = () => a._onSlideshowChanged();
+    bl.onShownChanged = () => a._onShownChanged();
     a.menu.isOpen = true;
     let redrawn = 0;
     a._updateMenuState = () => redrawn++;
@@ -179,7 +316,6 @@ T.run('an open carousel closes when the slideshow comes on, and an open menu is 
     item.slideshow = false;
     changed();
     T.eq(redrawn, 2, 'and when it goes off again');
-    T.ok(/_backgroundList\.onSlideshowChanged\s*=/.test(L.load(T, ARGV[0]).src), 'wired');
     bl.destroy();
 });
 

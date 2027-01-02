@@ -45,6 +45,8 @@ function fakeApplet(opts) {
         pushHistory() {}, save() {},
     };
     a._carouselManager = { isOpen: () => false, onWallpaperChanged() {}, refreshFavorite() {} };
+    // Cinnamon shows each monitor's recorded picture.
+    a._backgroundList = { hasSlideshow: () => false, shows: () => true };
     a._imagePools = new Map([['DP-1', { getCount: () => 400 }], ['HDMI-1', { getCount: () => 12 }]]);
     a._syncPool = null;
     a._resetTimer = () => {};

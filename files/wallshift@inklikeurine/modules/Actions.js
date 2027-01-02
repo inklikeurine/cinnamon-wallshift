@@ -7,8 +7,10 @@
 //   icon         symbolic icon name for the menu row
 //   perMonitor   true when the command acts on one monitor (run gets its name)
 //   closesMenu   true when choosing the menu row closes the menu first
-//   picture      true when it acts on the picture of its monitor; not run where
-//                that is not allowed (applet._pictureActions)
+//   picture      true when it changes its monitor's picture; not run where that
+//                is not allowed (applet._pictureActions)
+//   file         true when it acts on the file its monitor shows; not run unless
+//                that is the recorded one (applet._fileActions)
 //   steps        true for Next / Previous: not run when a slideshow has every
 //                monitor (applet._slideshowHasAll)
 //   run(applet, monitorName, value)
@@ -79,15 +81,15 @@ var ACTIONS = {
         },
     },
     'favorite': {
-        label: () => _('Favorite This Image'), icon: 'non-starred-symbolic', perMonitor: true, closesMenu: true, picture: true,
+        label: () => _('Favorite This Image'), icon: 'non-starred-symbolic', perMonitor: true, closesMenu: true, file: true,
         run: (a, m) => a._toggleFavorite(m),
     },
     'trash': {
-        label: () => _('Trash This Image'), icon: 'user-trash-symbolic', perMonitor: true, closesMenu: true, picture: true,
+        label: () => _('Trash This Image'), icon: 'user-trash-symbolic', perMonitor: true, closesMenu: true, file: true,
         run: (a, m) => a._trashMonitorImage(m),
     },
     'open-viewer': {
-        label: () => _('Open in Image Viewer'), icon: 'image-x-generic-symbolic', perMonitor: true, closesMenu: true, picture: true,
+        label: () => _('Open in Image Viewer'), icon: 'image-x-generic-symbolic', perMonitor: true, closesMenu: true, file: true,
         run: (a, m) => a._openImageInViewer(currentImage(a, m)),
     },
 };
@@ -115,6 +117,7 @@ var run = function(applet, id, monitorName, value) {
     if (!action) { Utils.warn('Unknown action "' + id + '"'); return false; }
     if (action.perMonitor && !monitorName) { Utils.warn('Action "' + id + '" needs a monitor'); return false; }
     if (action.picture && !applet._pictureActions(monitorName)) return false;
+    if (action.file && !applet._fileActions(monitorName)) return false;
     if (action.steps && applet._slideshowHasAll()) return false;
     action.run(applet, monitorName, value);
     return true;

@@ -71,7 +71,7 @@ They copy the applet's folder, `files/wallshift@inklikeurine`, into
    With one monitor, and in Sync mode, the image items sit directly in the menu.
    In Sync mode there is no *Swap Images*, and *Carousel (on …)* says which
    monitor it opens on: the primary one, or another if the primary is turned off
-   in Wallshift. Turn on *Carousel* to browse thumbnails.
+   in Wallshift or runs Cinnamon's slideshow. Turn on *Carousel* to browse thumbnails.
    With one monitor, the *Pause Rotation* switch also shows and ends a pause of
    that monitor (see *Notes / caveats*).
 4. Scroll on the icon to step through wallpapers; middle-click to pause or resume.
@@ -139,8 +139,11 @@ with an EXIF orientation tag (JPEG) are shown upright, in wallpapers and thumbna
   its *Next Image*, *Previous Image*, *Favorite*, *Trash*, *Open in Image Viewer*
   and *Carousel* are greyed out (with one monitor, *Next Wallpaper* and
   *Previous Wallpaper* too), and the other monitors' changes leave it out, with
-  no notification or history for it. A monitor turned off in Wallshift has the
-  same picture items greyed out.
+  no notification or history for it.
+- *Favorite*, *Trash* and *Open in Image Viewer* work on the picture Wallshift put
+  up. Where the monitor shows something else (a slideshow's last picture, or one
+  you picked in Cinnamon's settings), they are greyed out until Wallshift's next
+  picture there.
 - **Removing Wallshift:** taking Wallshift off the panel, or deleting the panel
   it is on, turns Cinnamon's own slideshow back on, on exactly the monitors
   where Wallshift turned it off. The background mode you had (*mirror* or

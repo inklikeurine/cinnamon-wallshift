@@ -150,7 +150,7 @@ class WallshiftApplet extends Applet.IconApplet {
                 ? this._managedNames(this._monitorManager.getMonitors()) : [];
             this._backgroundList.onSlideshowOff = (names, mode) => this._onSlideshowOff(names, mode);
             this._backgroundList.onSlideshowOn  = names => this._onSlideshowOn(names);
-            this._backgroundList.onSlideshowChanged = () => this._onSlideshowChanged();
+            this._backgroundList.onShownChanged = () => this._onShownChanged();
         }
 
         // ── Carousel ───────────────────────────────────────────────────────────
@@ -342,7 +342,6 @@ class WallshiftApplet extends Applet.IconApplet {
 
     _onMonitorConfigChanged() {
         this._loadMonitorConfig();
-        this._closeUnusableCarousels();
 
         // A manual "Refresh Monitors" from the settings dialog: re-detect the
         // topology and set the saved images again, without advancing wallpapers.
@@ -358,14 +357,6 @@ class WallshiftApplet extends Applet.IconApplet {
         if (this._monitorsReady) {
             this._setupImagePools(() => this._changeWallpaper());
         }
-    }
-
-    // A carousel closes when its monitor no longer allows picture actions.
-    _closeUnusableCarousels() {
-        if (!this._carouselManager || !this._monitorManager) return;
-        for (let mon of this._monitorManager.getMonitors())
-            if (this._carouselManager.isOpen(mon.name) && !this._pictureActions(mon.name))
-                this._carouselManager.closeCarousel(mon.name);
     }
 
     // Manual monitor refresh (panel menu + settings dialog). Re-detects the
@@ -698,12 +689,17 @@ class WallshiftApplet extends Applet.IconApplet {
             },
             isPaused: name => this._stateManager.isMonitorPaused(name),
             slideshowOn: name => this._slideshowOn(name),
+            shows:    (name, path) => !!this._backgroundList && this._backgroundList.shows(name, path),
             exists:   path => Utils.fileExists(path),
         };
     }
 
     _pictureActions(name) {
         return Rotation.pictureActions(this._rotationView(), name);
+    }
+
+    _fileActions(name) {
+        return Rotation.fileActions(this._rotationView(), name);
     }
 
     _slideshowHasAll() {
@@ -750,9 +746,9 @@ class WallshiftApplet extends Applet.IconApplet {
     // In Sync mode every enabled monitor shows the same image, so the image goes to
     // all of them (a carousel click is the only caller that reaches here in Sync mode).
     _applyImageToMonitor(monitorName, path) {
-        // Refused on a monitor Wallshift leaves alone. Not by pictureActions: a
+        // Refused on a monitor left to its slideshow. Not by pictureActions: a
         // resumed monitor is taken back from its slideshow through here.
-        if (this._changeInProgress || !this._getSlotConfig(monitorName).enabled ||
+        if (this._changeInProgress ||
             Rotation.leftToSlideshow(this._rotationView(), monitorName)) return;
         let monitors = this._monitorManager.getMonitors();
         let plan = Rotation.applyImage(this._rotationView(), monitors, monitorName, path, !!this._syncMode);
@@ -806,6 +802,7 @@ class WallshiftApplet extends Applet.IconApplet {
             if (err) Utils.error('Setting the wallpaper failed: ' + err.message);
             else     this._wallpaperChanged(monitors, assignments, isNewChange, monitorImages);
             this._checkPending();
+            this._refreshOpenMenu();   // rows greyed while the write ran
         }, this._managedNames(monitors));
     }
 
@@ -846,12 +843,20 @@ class WallshiftApplet extends Applet.IconApplet {
         this._notify(_('Wallshift'), Slideshow.pausedText(this._monitorLabels(connectors)));
     }
 
-    // A slideshow went on or off somewhere: a carousel there closes, and the menu,
-    // icon and tooltip follow.
-    _onSlideshowChanged() {
+    // A slideshow went on or off, or a picture changed: a carousel on a slideshow
+    // monitor closes, and the menu, icon and tooltip follow.
+    _onShownChanged() {
         if (this._destroyed) return;
-        this._closeUnusableCarousels();
+        if (this._carouselManager && this._monitorManager) {
+            for (let mon of this._monitorManager.getMonitors())
+                if (this._carouselManager.isOpen(mon.name) && !this._pictureActions(mon.name))
+                    this._carouselManager.closeCarousel(mon.name);
+        }
         this._updateTooltip();
+        this._refreshOpenMenu();
+    }
+
+    _refreshOpenMenu() {
         if (this.menu && this.menu.isOpen) this._updateMenuState();
     }
 
@@ -1344,10 +1349,10 @@ class WallshiftApplet extends Applet.IconApplet {
         let rec     = this._stateManager.getMonitorRecord(monName);
         let current = rec ? rec.currentImage : null;
 
-        // Greyed out where an action on "this image" is not allowed (pictureActions).
-        let usable = this._pictureActions(monName);
-        let add = item => {
-            if (!usable) item.setSensitive(false);
+        // Greyed out where the command is not run (Actions.run).
+        let usable = this._pictureActions(monName), onScreen = this._fileActions(monName);
+        let add = (item, allowed = usable) => {
+            if (!allowed) item.setSensitive(false);
             menu.addMenuItem(item);
         };
 
@@ -1369,10 +1374,10 @@ class WallshiftApplet extends Applet.IconApplet {
         let fav = current && this._isFavorite(current);
         add(fav
             ? this._actionItem('favorite', monName, _('Remove from Favorites'), ICONS.starred)
-            : this._actionItem('favorite', monName));
-        add(this._actionItem('trash', monName));
+            : this._actionItem('favorite', monName), onScreen);
+        add(this._actionItem('trash', monName), onScreen);
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-        add(this._actionItem('open-viewer', monName));
+        add(this._actionItem('open-viewer', monName), onScreen);
     }
 
     // ── Pause Rotation (the top switch, middle-click, the shortcut) ──────────────

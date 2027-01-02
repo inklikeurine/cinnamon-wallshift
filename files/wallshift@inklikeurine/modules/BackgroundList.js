@@ -68,17 +68,19 @@ var BackgroundList = class BackgroundList {
         this.managedNow = null;     // function() → connectors Wallshift rotates right now (kept current by the caller)
         this.onSlideshowOff = null; // function(connectors, mode): a change turned Cinnamon's slideshow off there; mode: 'mirror' or 'spanned' when the same change left that mode for independent, else null
         this.onSlideshowOn = null;  // function(connectors): the user turned a slideshow back on
-        this.onSlideshowChanged = null; // function(): some monitor's slideshow went on or off
-        this._slideshows = '';      // the connectors with a slideshow on, as last seen
+        this.onShownChanged = null; // function(): a slideshow went on or off, or a picture changed
+        this._shown = '';           // what the list showed, as last seen
         this._signalIds = [
             this._list.connect('config-changed',   () => {
                 this._flush();
                 this._checkSlideshow();
-                this._checkSlideshowChanged();
+                this._checkShownChanged();
             }),
+            // Only a picture moved (a slideshow's tick, a wallpaper picked by hand).
+            this._list.connect('picture-uri-changed', () => this._checkShownChanged()),
             this._list.connect('monitors-changed', () => {
                 this._onMonitorsChanged();
-                this._checkSlideshowChanged();
+                this._checkShownChanged();
             }),
         ];
     }
@@ -146,6 +148,22 @@ var BackgroundList = class BackgroundList {
         return false;
     }
 
+    // Does the monitor show this file? False when that can't be told: not loaded
+    // yet, a change still waiting, or no entry for the connector (mirror and
+    // spanned have none per monitor). Compared as paths, since one file's URI
+    // can be written in more than one way.
+    shows(connector, path) {
+        if (!this._list || this._pending || !this._ready() || !path) return false;
+        for (let i = 0; i < this._list.get_n_items(); i++) {
+            let item = this._list.get_item(i);
+            if (item.connector !== connector) continue;
+            if (!item.picture_uri) return false;
+            return Gio.File.new_for_uri(item.picture_uri).get_path() ===
+                   Gio.File.new_for_path(path).get_path();
+        }
+        return false;
+    }
+
     // Wallshift is removed for good: turn the slideshow back on where Wallshift
     // turned it off, as it was (Q8). Nothing else is touched: the pictures stay,
     // and Cinnamon picks the slideshow's next picture itself.
@@ -195,7 +213,7 @@ var BackgroundList = class BackgroundList {
         this.managedNow = null;
         this.onSlideshowOff = null;
         this.onSlideshowOn = null;
-        this.onSlideshowChanged = null;
+        this.onShownChanged = null;
     }
 
     // ── Internal ───────────────────────────────────────────────────────────────
@@ -287,20 +305,22 @@ var BackgroundList = class BackgroundList {
         }
         this._finish(p, null);
         if (slideshowOff.length && this.onSlideshowOff) this.onSlideshowOff(slideshowOff, p.modeBefore || null);
+        this._checkShownChanged();   // our own save may send no signal
     }
 
-    // Any monitor, rotated or not: the menu shows which ones have a slideshow.
-    _checkSlideshowChanged() {
+    // Any monitor, rotated or not: the menu greys out by what each one shows. A
+    // slideshow's own ticks don't count, its monitor is greyed out anyway.
+    _checkShownChanged() {
         if (!this._list) return;
-        let on = [];
+        let entries = [];
         for (let i = 0; i < this._list.get_n_items(); i++) {
             let item = this._list.get_item(i);
-            if (item.slideshow) on.push(item.connector);
+            entries.push([item.connector, item.slideshow ? true : item.picture_uri]);
         }
-        let now = on.sort().join(' ');
-        if (now === this._slideshows) return;
-        this._slideshows = now;
-        if (this.onSlideshowChanged) this.onSlideshowChanged();
+        let now = JSON.stringify(entries);
+        if (now === this._shown) return;
+        this._shown = now;
+        if (this.onShownChanged) this.onShownChanged();
     }
 
     // The user turned a slideshow on for a monitor Wallshift rotates. Looked for

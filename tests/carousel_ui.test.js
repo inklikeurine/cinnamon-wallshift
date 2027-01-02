@@ -31,6 +31,7 @@ function setup(opts) {
         _applyImageToMonitor: (m, p) => applet.ran.push(['apply', m, p]),
         _runAction: (id, m) => applet.ran.push([id, m]),
         _updateMenuState() {},
+        _fileActions: () => !o.otherPicture,
     };
     const cm = new CarouselManager(state, thumbCache, applet);
     cm.updatePools(new Map([['DP-1', { getImages: () => IMAGES.slice() }]]), null);
@@ -64,6 +65,16 @@ T.run('collapsed, the tab keeps Favorite and Trash next to expand and close (#13
     c._collapseBtn.actor.click();
     T.ok(!c._collapsed && c._strip.visible, 'expand brings the strip back');
     T.eq([c._tab.x, c._tab.y], [c._geom.tabOpen.x, c._geom.tabOpen.y], 'tab back on the strip');
+    cm.destroy();
+});
+
+T.run('Trash on a carousel whose monitor shows another picture does nothing, and keeps the thumbnail', () => {
+    const { cm, applet } = setup({ otherPicture: true });
+    cm.openCarousel(MON);
+    settle();
+    const c = cm._carousels.get('DP-1');
+    c._trashBtn.actor.click();
+    T.eq([c._images.length, applet.ran], [IMAGES.length, []]);
     cm.destroy();
 });
 
