@@ -84,10 +84,6 @@ msgstr ""
 msgid "Carousel"
 msgstr ""
 
-#: applet.js:988
-msgid "All monitors"
-msgstr ""
-
 #: applet.js:990
 #, javascript-format
 msgid "Carousel (on %s)"

@@ -67,9 +67,11 @@ They copy the applet's folder, `files/wallshift@inklikeurine`, into
 1. Add **Wallshift** to a panel (*Right-click panel → Applets*).
 2. Right-click the icon → **Configure…** and pick a wallpaper folder on the General
    tab. Each detected monitor gets its own tab for folder, scaling and enable.
-3. Left-click the icon for Next / Previous / Pause / Swap and the per-monitor menus
-   (with one monitor its items sit directly in the menu; in Sync mode there is one
-   *All monitors* submenu). Turn on *Carousel* there to browse thumbnails.
+3. Left-click the icon for Next / Previous / Pause / Swap and the per-monitor menus.
+   With one monitor, and in Sync mode, the image items sit directly in the menu.
+   In Sync mode there is no *Swap Images*, and *Carousel (on …)* says which
+   monitor it opens on: the primary one, or another if the primary is turned off
+   in Wallshift. Turn on *Carousel* to browse thumbnails.
    With one monitor, the *Pause Rotation* switch also shows and ends a pause of
    that monitor (see *Notes / caveats*).
 4. Scroll on the icon to step through wallpapers; middle-click to pause or resume.

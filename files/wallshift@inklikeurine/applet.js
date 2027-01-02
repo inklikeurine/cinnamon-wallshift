@@ -1177,7 +1177,7 @@ class WallshiftApplet extends Applet.IconApplet {
     // Pause, Swap, Refresh, Open Image Folder) are built once; the monitor
     // section is rebuilt on every open:
     //   one monitor  → its items sit directly in the menu, no submenu, no Swap
-    //   Sync mode    → one "All monitors" submenu (2+ monitors share one image)
+    //   Sync mode    → the same layout, for one of the monitors sharing the image
     //   otherwise    → one submenu per monitor, "· paused" on paused ones
 
     _buildMenu() {
@@ -1260,9 +1260,9 @@ class WallshiftApplet extends Applet.IconApplet {
         this._prevItem.setSensitive(canGoBack);
         this._pauseItem.setToggleState(this._pauseShown());
 
-        // Swap needs 2+ monitors with images, in independent mode; hidden with one monitor.
-        this._swapItem.actor.visible = !single;
-        this._swapItem.setSensitive(!this._syncMode && monitors.filter(m => {
+        // Swap needs 2+ monitors with images; hidden with one monitor and in Sync mode.
+        this._swapItem.actor.visible = !single && !this._syncMode;
+        this._swapItem.setSensitive(monitors.filter(m => {
             let rec = this._stateManager.getMonitorRecord(m.name);
             return rec && rec.currentImage;
         }).length >= 2);
@@ -1281,10 +1281,8 @@ class WallshiftApplet extends Applet.IconApplet {
 
         if (this._syncMode) {
             let target = Rotation.menuMonitor(this._rotationView(), monitors);
-            let sub = this._subMenu(_('All monitors'), ICONS.monitor);
-            this._addImageItems(sub.menu, target, {
-                carouselLabel: _('Carousel (on %s)').replace('%s', target.displayName) });
-            this._monitorSection.addMenuItem(sub);
+            this._addImageItems(this._monitorSection, target, {
+                carouselLabel: _('Carousel (on %s)').replace('%s', this._monitorLabels([target.name])[0]) });
             return;
         }
 

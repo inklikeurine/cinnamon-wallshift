@@ -125,15 +125,17 @@ T.run('one monitor: its items sit in the menu, no submenu, no Swap (M4)', () => 
     T.eq(a._swapItem.actor.visible, false, 'Swap hidden');
 });
 
-T.run('Sync mode: one "All monitors" submenu acting on the primary monitor (M5)', () => {
+T.run('Sync mode: the one-monitor menu, acting on the primary monitor, no Swap (#12)', () => {
     const a = fakeApplet({ sync: true });
     a._updateMenuState();
     const items = a._monitorSection.items;
-    T.eq(items.length, 1, 'one entry');
-    T.eq(items[0].text, 'All monitors');
-    T.eq(items[0].icons, ['video-display-symbolic'], 'submenu row has an icon');
-    T.eq(texts(items[0].menu.items)[0], 'Carousel (on ACME 27Q)');
-    T.eq(a._swapItem.sensitive, false, 'Swap greyed in Sync mode');
+    T.ok(!items.some(i => i.kind === 'sub'), 'no submenu');
+    T.eq(texts(items)[0], 'Carousel (on ACME 27Q (DP-1))');
+    for (const r of ['one.jpg', 'Favorite This Image', 'Trash This Image', 'Open in Image Viewer'])
+        T.ok(texts(items).includes(r), r + ' in the menu');
+    T.ok(!texts(items).includes('Next Image') && !texts(items).includes('Pause Rotation'),
+         'no per-monitor rows: they would repeat the top ones');
+    T.eq(a._swapItem.actor.visible, false, 'Swap hidden');
 });
 
 T.run('several monitors: a submenu each, "· paused" marks, Next above Previous (M3, M2)', () => {
