@@ -143,6 +143,7 @@ uiGroup.add(windowGroup);
 
 var monitors = [{ x: 0, y: 0, width: 1920, height: 1080 }];
 var panels = [];             // see setScreen()
+var struts = [];             // what the work area goes by
 var Main = {
     uiGroup,
     layoutManager: {
@@ -181,27 +182,48 @@ function makePanel({ monitor, position, thickness, hideable }) {
 }
 
 // The monitors and the panels on them ([{ monitor, position, thickness, hideable }]).
-function setScreen(newMonitors, panelList) {
+// late true: the struts stay as they were until applyStruts(), as Cinnamon sets
+// them in an idle after it has announced the change.
+function setScreen(newMonitors, panelList, late) {
     monitors = newMonitors;
     for (const p of panels) uiGroup.remove(p.actor);
     panels = (panelList || []).map(makePanel);
     for (const p of panels) uiGroup.add(p.actor);
+    if (!late) struts = strutsOf(panels);
 }
 
-// Muffin's work area, in screen coordinates: the monitor less the struts, which
-// only fixed panels set. No such monitor gives an empty rectangle.
+function applyStruts() {
+    struts = strutsOf(panels);
+    globalThis.global.display.emit('workareas-changed');
+}
+
+// Screen rectangles along a monitor's edge; only fixed panels set one.
+function strutsOf(list) {
+    return list.filter(p => !p.isHideable()).map(p => {
+        const m = monitors[p.monitorIndex], side = p.panelPosition;
+        const w = p.actor.get_width(), h = p.actor.get_height();
+        return { side, width: w, height: h,
+                 x: side === 3 ? m.x + m.width - w : m.x,
+                 y: side === 1 ? m.y + m.height - h : m.y };
+    });
+}
+
+// Muffin's work area, in screen coordinates: the monitor less the struts on its
+// edges (one left inside it, or outside, takes nothing). No such monitor gives
+// an empty rectangle.
 function workAreaFor(index) {
     const m = monitors[index];
     if (!m) return { x: 0, y: 0, width: 0, height: 0 };
     const a = { x: m.x, y: m.y, width: m.width, height: m.height };
-    for (const p of panels) {
-        if (p.monitorIndex !== index || p.isHideable()) continue;
-        const w = p.actor.get_width(), h = p.actor.get_height();
-        switch (p.panelPosition) {
-        case 0: a.y += h; a.height -= h; break;
-        case 1: a.height -= h; break;
-        case 2: a.x += w; a.width -= w; break;
-        case 3: a.width -= w; break;
+    for (const s of struts) {
+        if (s.x >= m.x + m.width || s.x + s.width <= m.x ||
+            s.y >= m.y + m.height || s.y + s.height <= m.y) continue;
+        const { width: w, height: h } = s;
+        switch (s.side) {
+        case 0: if (s.y === m.y) { a.y += h; a.height -= h; } break;
+        case 1: if (s.y + h === m.y + m.height) a.height -= h; break;
+        case 2: if (s.x === m.x) { a.x += w; a.width -= w; } break;
+        case 3: if (s.x + w === m.x + m.width) a.width -= w; break;
         }
     }
     return a;
@@ -211,7 +233,7 @@ function workAreaFor(index) {
 // harness's global). Neither 6.6 nor 6.8 has a work area call on global.display,
 // and 6.6 has no Main.layoutManager.getWorkAreaForMonitor.
 function installGlobal() {
-    globalThis.global.display = {};
+    globalThis.global.display = new Signals();
     globalThis.global.workspace_manager = {
         get_workspace_by_index: () => ({ get_work_area_for_monitor: workAreaFor }),
     };

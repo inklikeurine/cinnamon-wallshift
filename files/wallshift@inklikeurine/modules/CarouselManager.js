@@ -81,6 +81,10 @@ var CarouselManager = class CarouselManager {
         } catch(e) {
             this._themeContext = null;
         }
+        // Cinnamon sets the panels' struts after it announces a monitor change,
+        // so a carousel placed again at once can still lie over a panel.
+        this._workareasSigId = global.display.connect('workareas-changed',
+            () => { for (let c of this._carousels.values()) c.placeAgain(); });
     }
 
     // opts: any of { edge, thumbSize, fileNames, closeOnPick }. Open carousels are
@@ -150,6 +154,10 @@ var CarouselManager = class CarouselManager {
     }
 
     destroy() {
+        if (this._workareasSigId) {
+            global.display.disconnect(this._workareasSigId);
+            this._workareasSigId = 0;
+        }
         if (this._themeIdleId) {
             GLib.source_remove(this._themeIdleId);
             this._themeIdleId = 0;
@@ -254,6 +262,20 @@ class Carousel {
     }
 
     // ── Public ─────────────────────────────────────────────────────────────────
+
+    // The work areas changed: move to the new place, if this one's differs.
+    // The strip and what is built on it stay, so the scroll position and the
+    // highlighted picture do too.
+    placeAgain() {
+        // No monitor at this one's place any more: reopenAll() is on its way.
+        if (this._destroyed || this._findMonitorIndex() < 0) return;
+        let area = this._usableArea();
+        if (['x', 'y', 'width', 'height'].every(k => area[k] === this._area[k])) return;
+        Tweener.removeTweens(this._tab, 'x', 'y');   // a collapse or expand still under way
+        this._place(this._tabSize, area);
+        this._centerEmptyLabel();
+        this._later(null, () => this._updateWindow());   // once the new length is allocated
+    }
 
     setCurrentImage(imagePath) {
         let oldItem = this._items.get(this._images.indexOf(this._currentImage));
@@ -407,8 +429,9 @@ class Carousel {
         });
     }
 
-    _place(tabSize) {
-        let area = this._usableArea();
+    _place(tabSize, area = this._usableArea()) {
+        this._tabSize = tabSize;
+        this._area = area;
         this._geom = Layout.layout(area, this._edge, this._thickness, tabSize);
         this._join = this._geom.join;
         let s = this._geom.strip;
@@ -526,15 +549,7 @@ class Carousel {
             this._emptyLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
             this._emptyLabel.set_style('color: ' + this._colors.fg + ';');
             this._strip.add_child(this._emptyLabel);
-            let s = this._geom.strip;
-            this._later(null, () => {
-                if (!this._emptyLabel) return;
-                let [, natW] = this._emptyLabel.get_preferred_width(-1);
-                let [, natH] = this._emptyLabel.get_preferred_height(-1);
-                let w = Math.min(natW, s.w - 24);
-                this._emptyLabel.set_size(w, natH);
-                this._emptyLabel.set_position(Math.floor((s.w - w) / 2), Math.floor((s.h - natH) / 2));
-            });
+            this._later(null, () => this._centerEmptyLabel());
             this._updateActionButtons();
             return;
         }
@@ -549,6 +564,17 @@ class Carousel {
         this._sizeCanvas();
         this._updateWindow();
         this._updateActionButtons();
+    }
+
+    _centerEmptyLabel() {
+        if (!this._emptyLabel) return;
+        let s = this._geom.strip;
+        this._emptyLabel.set_size(-1, -1);   // its natural size again
+        let [, natW] = this._emptyLabel.get_preferred_width(-1);
+        let [, natH] = this._emptyLabel.get_preferred_height(-1);
+        let w = Math.min(natW, s.w - 24);
+        this._emptyLabel.set_size(w, natH);
+        this._emptyLabel.set_position(Math.floor((s.w - w) / 2), Math.floor((s.h - natH) / 2));
     }
 
     _sizeCanvas() {

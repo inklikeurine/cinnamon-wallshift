@@ -149,4 +149,99 @@ T.run('a monitor Cinnamon does not list takes no other monitor\'s work area', ()
     cm.destroy();
 });
 
+// ── Struts that come after the monitor change (#44) ──────────────────────────
+
+const SMALL = [{ x: 0, y: 0, width: 1024, height: 768 }];
+const LARGE = [{ x: 0, y: 0, width: 1920, height: 1080 }];
+const PANEL = [{ monitor: 0, position: BOTTOM, thickness: 40, hideable: false }];
+const stripOf = c => [c._strip.x, c._strip.y, c._strip.width, c._strip.height];
+const images = n => Array.from({ length: n }, (_v, i) => '/w/' + i + '.jpg');
+
+// A carousel opened again after a resolution change, before the struts are set.
+function afterChange(list, current) {
+    S.setScreen(SMALL, PANEL);
+    const { CarouselManager } = S.loadModule(T, appletDir, 'CarouselManager');
+    const cm = new CarouselManager({ getMonitorRecord: () => ({ currentImage: current }) },
+        { ensureThumbnail() {} }, null);
+    cm.updatePools(new Map([['M0', { getImages: () => list.slice() }]]), null);
+    cm.openCarousel(Object.assign({ name: 'M0' }, SMALL[0]));
+    settle();
+    S.setScreen(LARGE, PANEL, true);
+    cm.reopenAll([Object.assign({ name: 'M0' }, LARGE[0])]);
+    settle();
+    return { cm, c: cm._carousels.get('M0') };
+}
+
+T.run('struts set after the reopening move the open carousel off the panel', () => {
+    const { cm, c } = afterChange(images(100), '/w/20.jpg');
+    const adj = c._scrollView.hscroll.adjustment;
+    adj.value = 7000;
+    const built = [...c._items.values()];
+    S.applyStruts();
+    settle();
+    T.eq(stripOf(c), stripIn(inset(LARGE[0], [BOTTOM], 40), 'bottom', false));
+    T.eq(c._tab.y, c._geom.tabOpen.y, 'the tab moved with it');
+    T.eq(c._tab.y + 36, c._strip.y);
+    T.ok(cm._carousels.get('M0') === c, 'the same carousel');
+    T.eq(adj.value, 7000, 'scroll position kept');
+    T.eq([...c._items.values()].filter(x => !built.includes(x)).length, 0, 'nothing rebuilt');
+    T.eq(c._currentImage, '/w/20.jpg', 'highlighted picture kept');
+    cm.destroy();
+});
+
+T.run('a work-area signal that changes nothing here moves nothing', () => {
+    const { cm, c } = afterChange(images(3), '/w/0.jpg');
+    S.applyStruts();
+    settle();
+    let moves = 0;
+    c._strip.set_position = c._tab.set_position = () => moves++;
+    S.applyStruts();
+    global.display.emit('workareas-changed');
+    T.eq(moves, 0);
+    cm.destroy();
+});
+
+T.run('a collapsed carousel stays collapsed, its tab on the new edge', () => {
+    const { cm, c } = afterChange(images(3), '/w/0.jpg');
+    c.collapse();
+    S.applyStruts();
+    T.eq(c._strip.visible, false);
+    T.eq(c._tab.y, LARGE[0].height - 40 - 36);
+    cm.destroy();
+});
+
+T.run('the empty-folder message stays centred', () => {
+    S.setScreen(LARGE, PANEL);
+    const cm = manager();
+    cm.openCarousel(Object.assign({ name: 'M0' }, LARGE[0]));
+    settle();
+    const c = cm._carousels.get('M0');
+    S.setScreen(LARGE, [{ monitor: 0, position: LEFT, thickness: 900, hideable: false }], true);
+    S.applyStruts();
+    T.eq(c._emptyLabel.x, Math.floor((1020 - c._emptyLabel.width) / 2));
+    cm.destroy();
+});
+
+T.run('a carousel whose monitor is no longer there waits to be reopened', () => {
+    S.setScreen(SMALL, PANEL);
+    const cm = manager();
+    cm.openCarousel(Object.assign({ name: 'M0' }, SMALL[0]));
+    settle();
+    const c = cm._carousels.get('M0');
+    const before = stripOf(c);
+    S.setScreen(LARGE, PANEL, true);
+    const warns = collectWarnings(() => S.applyStruts());
+    T.eq([stripOf(c), warns], [before, []]);
+    cm.destroy();
+});
+
+T.run('destroy releases the work-area signal', () => {
+    S.setScreen(LARGE, PANEL);
+    const before = global.display ? global.display.handlerCount : 0;
+    const cm = manager();
+    T.eq(global.display.handlerCount, before + 1);
+    cm.destroy();
+    T.eq(global.display.handlerCount, before);
+});
+
 T.exit();
