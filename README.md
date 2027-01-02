@@ -135,7 +135,12 @@ with an EXIF orientation tag (JPEG) are shown upright, in wallpapers and thumbna
   its slideshow is turned off again and rotation carries on. With one monitor
   connected that is the switch at the top of the menu; with several it is the
   one in the monitor's own submenu, and in Sync mode there is none, so turn
-  Cinnamon's slideshow off again instead.
+  Cinnamon's slideshow off again instead. While the slideshow runs on a monitor,
+  its *Next Image*, *Previous Image*, *Favorite*, *Trash*, *Open in Image Viewer*
+  and *Carousel* are greyed out (with one monitor, *Next Wallpaper* and
+  *Previous Wallpaper* too), and the other monitors' changes leave it out, with
+  no notification or history for it. A monitor turned off in Wallshift has the
+  same picture items greyed out.
 - **Removing Wallshift:** taking Wallshift off the panel, or deleting the panel
   it is on, turns Cinnamon's own slideshow back on, on exactly the monitors
   where Wallshift turned it off. The background mode you had (*mirror* or

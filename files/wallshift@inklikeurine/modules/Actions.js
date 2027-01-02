@@ -9,6 +9,8 @@
 //   closesMenu   true when choosing the menu row closes the menu first
 //   picture      true when it acts on the picture of its monitor; not run where
 //                that is not allowed (applet._pictureActions)
+//   steps        true for Next / Previous: not run when a slideshow has every
+//                monitor (applet._slideshowHasAll)
 //   run(applet, monitorName, value)
 //                value is the new state for switch rows (pause, carousel) and
 //                undefined when the command should toggle.
@@ -25,11 +27,11 @@ function currentImage(applet, monitorName) {
 
 var ACTIONS = {
     'next': {
-        label: () => _('Next Wallpaper'), icon: 'go-next-symbolic',
+        label: () => _('Next Wallpaper'), icon: 'go-next-symbolic', steps: true,
         run: a => a._navigateNext(),
     },
     'previous': {
-        label: () => _('Previous Wallpaper'), icon: 'go-previous-symbolic',
+        label: () => _('Previous Wallpaper'), icon: 'go-previous-symbolic', steps: true,
         run: a => a._navigatePrevious(),
     },
     'pause': {
@@ -113,6 +115,7 @@ var run = function(applet, id, monitorName, value) {
     if (!action) { Utils.warn('Unknown action "' + id + '"'); return false; }
     if (action.perMonitor && !monitorName) { Utils.warn('Action "' + id + '" needs a monitor'); return false; }
     if (action.picture && !applet._pictureActions(monitorName)) return false;
+    if (action.steps && applet._slideshowHasAll()) return false;
     action.run(applet, monitorName, value);
     return true;
 };

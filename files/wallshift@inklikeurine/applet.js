@@ -150,6 +150,7 @@ class WallshiftApplet extends Applet.IconApplet {
                 ? this._managedNames(this._monitorManager.getMonitors()) : [];
             this._backgroundList.onSlideshowOff = (names, mode) => this._onSlideshowOff(names, mode);
             this._backgroundList.onSlideshowOn  = names => this._onSlideshowOn(names);
+            this._backgroundList.onSlideshowChanged = () => this._onSlideshowChanged();
         }
 
         // ── Carousel ───────────────────────────────────────────────────────────
@@ -696,12 +697,18 @@ class WallshiftApplet extends Applet.IconApplet {
                 return rec ? rec.currentImage : null;
             },
             isPaused: name => this._stateManager.isMonitorPaused(name),
+            slideshowOn: name => this._slideshowOn(name),
             exists:   path => Utils.fileExists(path),
         };
     }
 
     _pictureActions(name) {
         return Rotation.pictureActions(this._rotationView(), name);
+    }
+
+    _slideshowHasAll() {
+        return !!this._monitorManager &&
+            Rotation.slideshowHasAll(this._rotationView(), this._monitorManager.getMonitors());
     }
 
     // Each monitor's saved image (files that are gone are skipped).
@@ -743,7 +750,10 @@ class WallshiftApplet extends Applet.IconApplet {
     // In Sync mode every enabled monitor shows the same image, so the image goes to
     // all of them (a carousel click is the only caller that reaches here in Sync mode).
     _applyImageToMonitor(monitorName, path) {
-        if (this._changeInProgress || !this._pictureActions(monitorName)) return;
+        // Refused on a monitor Wallshift leaves alone. Not by pictureActions: a
+        // resumed monitor is taken back from its slideshow through here.
+        if (this._changeInProgress || !this._getSlotConfig(monitorName).enabled ||
+            Rotation.leftToSlideshow(this._rotationView(), monitorName)) return;
         let monitors = this._monitorManager.getMonitors();
         let plan = Rotation.applyImage(this._rotationView(), monitors, monitorName, path, !!this._syncMode);
         this._applyImages(monitors, plan.assignments, true, plan.monitorImages);
@@ -803,8 +813,7 @@ class WallshiftApplet extends Applet.IconApplet {
 
     // The connectors of the monitors Wallshift rotates: enabled, and not paused.
     _managedNames(monitors) {
-        let view = Object.assign({}, this._rotationView(), { slideshowOn: n => this._slideshowOn(n) });
-        return Slideshow.managedMonitors(view, monitors, !!this._syncMode);
+        return Slideshow.managedMonitors(this._rotationView(), monitors, !!this._syncMode);
     }
 
     // Monitor labels for connector names, as the menu writes them: the display name,
@@ -835,6 +844,15 @@ class WallshiftApplet extends Applet.IconApplet {
         for (let c of connectors) this._stateManager.setMonitorPaused(c, true);
         this._updateTooltip();
         this._notify(_('Wallshift'), Slideshow.pausedText(this._monitorLabels(connectors)));
+    }
+
+    // A slideshow went on or off somewhere: a carousel there closes, and the menu,
+    // icon and tooltip follow.
+    _onSlideshowChanged() {
+        if (this._destroyed) return;
+        this._closeUnusableCarousels();
+        this._updateTooltip();
+        if (this.menu && this.menu.isOpen) this._updateMenuState();
     }
 
     // ── Removing Wallshift puts the slideshow back (Q8) ───────────────────────────
@@ -925,7 +943,8 @@ class WallshiftApplet extends Applet.IconApplet {
     // history included, since Favorite, Trash, Swap and the rest act on that.
     // Only a new change goes into history and is notified.
     _wallpaperChanged(monitors, assignments, isNewChange, monitorImages) {
-        let isChange = !!(isNewChange && monitorImages);
+        if (monitorImages) monitorImages = Rotation.written(this._rotationView(), monitorImages);
+        let isChange = !!(isNewChange && monitorImages && Object.keys(monitorImages).length);
         // Monitors whose image actually changed (the rest were carried forward).
         let changed = isChange
             ? Rotation.changedMonitors(this._rotationView(), monitors, monitorImages) : [];
@@ -1060,8 +1079,14 @@ class WallshiftApplet extends Applet.IconApplet {
     _trashMonitorImage(monitorName) {
         let rec = this._stateManager.getMonitorRecord(monitorName);
         if (!rec || !rec.currentImage) return;
-        this._notify(_('Wallshift'), _('Moved to Trash: %s').replace('%s', rec.currentImage.split('/').pop()));
-        this._trashPath(rec.currentImage);
+        let path = rec.currentImage;
+        if (Utils.fileExists(path)) {
+            this._trashPath(path, () => this._notify(_('Wallshift'),
+                _('Moved to Trash: %s').replace('%s', path.split('/').pop())));
+        } else {
+            Utils.warn('Trash: ' + path + ' is already gone');
+            this._dropFromPools(path);
+        }
         // Advance just this monitor to the next image.
         this._changeMonitorWallpaper(monitorName);
     }
@@ -1109,14 +1134,21 @@ class WallshiftApplet extends Applet.IconApplet {
         });
     }
 
-    _trashPath(path) {
+    _dropFromPools(path) {
         for (let pool of this._imagePools.values()) pool.removePath(path);
         if (this._syncPool) this._syncPool.removePath(path);
+    }
+
+    // moved() is called once the file is in the trash.
+    _trashPath(path, moved) {
+        this._dropFromPools(path);
         this._stateManager.addTrashedPath(path);
         Utils.spawnAsync(['gio', 'trash', path], (err, _out, stderr, code) => {
             if (err || code !== 0) {
                 Utils.error('gio trash failed for ' + path + ': ' +
                     (stderr || (err && err.message) || ''));
+            } else if (moved && !this._destroyed) {
+                moved();
             }
         });
     }
@@ -1181,7 +1213,8 @@ class WallshiftApplet extends Applet.IconApplet {
     //   otherwise    → one submenu per monitor, "· paused" on paused ones
 
     _buildMenu() {
-        this.menu.addMenuItem(this._actionItem('next'));
+        this._nextItem = this._actionItem('next');
+        this.menu.addMenuItem(this._nextItem);
 
         this._prevItem = this._actionItem('previous');
         this.menu.addMenuItem(this._prevItem);
@@ -1257,15 +1290,14 @@ class WallshiftApplet extends Applet.IconApplet {
         let single   = monitors.length === 1;
 
         let canGoBack = this._stateManager.getHistoryAt(this._historyPosition + 1) !== null;
-        this._prevItem.setSensitive(canGoBack);
+        let stuck = this._slideshowHasAll();   // nothing to step through
+        this._nextItem.setSensitive(!stuck);
+        this._prevItem.setSensitive(canGoBack && !stuck);
         this._pauseItem.setToggleState(this._pauseShown());
 
         // Swap needs 2+ monitors with images; hidden with one monitor and in Sync mode.
         this._swapItem.actor.visible = !single && !this._syncMode;
-        this._swapItem.setSensitive(monitors.filter(m => {
-            let rec = this._stateManager.getMonitorRecord(m.name);
-            return rec && rec.currentImage;
-        }).length >= 2);
+        this._swapItem.setSensitive(Rotation.swappable(this._rotationView(), monitors).length >= 2);
 
         this._monitorSection.removeAll();
         if (monitors.length === 0) {

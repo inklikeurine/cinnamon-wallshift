@@ -53,6 +53,7 @@ function fakeApplet(opts) {
     a._applyImages = (monitors, assignments, isNew, images) => { a.composed = { assignments, isNew, images }; };
     a.menu = { close() {} };
     a._monitorSection = new FakeSection();
+    a._nextItem = new FakeItem('icon', 'Next Wallpaper');
     a._prevItem = new FakeItem('icon', 'Previous Wallpaper');
     a._pauseItem = new FakeItem('switch', 'Pause Rotation');
     a._swapItem = new FakeItem('icon', 'Swap Images');
@@ -232,7 +233,10 @@ T.run('removing a favorite never touches an image that lives in the favorites fo
 
 T.run('Trash says what it did (M9)', () => {
     const a = fakeApplet({});
-    a._trashPath = () => {};
+    const path = T.tmpDir('m9') + '/one.jpg';
+    T.writeFile(path, 'x');
+    a._stateManager.getMonitorRecord = () => ({ currentImage: path });
+    a._trashPath = (_p, moved) => moved();      // the move worked
     a._changeMonitorWallpaper = () => {};
     notified.length = 0;
     a._trashMonitorImage('DP-1');
@@ -244,7 +248,7 @@ T.run('change notification lists only monitors whose image changed (X2)', () => 
     a._showNotifications = true;
     a._destroyed = false;
     a._applyImages = WallshiftApplet.prototype._applyImages;
-    a._backgroundList = { apply: (m, as, cb) => cb(null) };
+    a._backgroundList = { apply: (m, as, cb) => cb(null), hasSlideshow: () => false };
     a._updateTooltip = () => {};
     a._checkPending = () => {};
     notified.length = 0;

@@ -6,6 +6,7 @@
 //   view.current(name)  → saved current image path, or null
 //   view.isPaused(name) → per-monitor pause flag
 //   view.exists(path)   → true when the file is still there
+//   view.slideshowOn(name) → Cinnamon's slideshow is on there (optional)
 // and the list of connected monitors ([{ name, ... }]) it should consider.
 //
 // An "assignment" is { path, scaling } — what BackgroundList.apply() consumes.
@@ -13,11 +14,31 @@
 // that count as this change (recorded as current + pushed to history);
 // assignments also holds images carried forward unchanged.
 
+var slideshowOn = function(view, name) {
+    return !!(view.slideshowOn && view.slideshowOn(name));
+};
+
+// A monitor left to Cinnamon's slideshow: it is on there, and Wallshift has
+// paused the monitor, so it writes nothing to it. (An unpaused monitor with the
+// slideshow on is one Wallshift is about to take over.)
+var leftToSlideshow = function(view, name) {
+    return slideshowOn(view, name) && view.isPaused(name);
+};
+
+// Whether there is nothing to step through: a slideshow has every monitor
+// Wallshift would otherwise set. With one monitor, its slideshow is enough.
+var slideshowHasAll = function(view, monitors) {
+    if (monitors.length === 1) return slideshowOn(view, monitors[0].name);
+    return monitors.some(m => leftToSlideshow(view, m.name)) &&
+           monitors.every(m => !view.slot(m.name).enabled || leftToSlideshow(view, m.name));
+};
+
 // May an action on "this image" (Favorite, Trash, open, carousel, this monitor's
 // Next / Previous) be used on this monitor? Only on one Wallshift rotates: it
-// never touches the old picture of a monitor it leaves alone.
+// never touches the old picture of a monitor it leaves alone, and a slideshow's
+// picture is not the one Wallshift put there.
 var pictureActions = function(view, name) {
-    return view.slot(name).enabled;
+    return view.slot(name).enabled && !slideshowOn(view, name);
 };
 
 // The monitor the menu's picture rows stand for when every monitor shows the
@@ -52,8 +73,10 @@ var addMissing = function(view, monitors, assignments, opts) {
     let added = false;
     for (let mon of monitors) {
         if (assignments[mon.name] || !view.slot(mon.name).enabled) continue;
+        if (leftToSlideshow(view, mon.name)) continue;
         if (!opts.sync && view.isPaused(mon.name)) continue;
-        let shown = opts.sync && monitors.find(m => assignments[m.name] && view.slot(m.name).enabled);
+        let shown = opts.sync && monitors.find(m => assignments[m.name] && view.slot(m.name).enabled &&
+                                                    !leftToSlideshow(view, m.name));
         let pool = opts.sync ? opts.syncPool : opts.pools.get(mon.name);
         let path = shown ? assignments[shown.name].path : (pool ? pool.next() : null);
         if (!path) continue;
@@ -89,7 +112,8 @@ var carryForward = function(view, monitors, assignments, monitorImages) {
 };
 
 // Advance every eligible monitor (timer tick, "Next Wallpaper").
-//   opts.sync      Sync mode: every enabled monitor gets one image from opts.syncPool
+//   opts.sync      Sync mode: every enabled monitor, except one left to a
+//                  slideshow, gets one image from opts.syncPool
 //   opts.syncPool  pool-like ({ next(), getCount() }) or null
 //   opts.pools     Map name → pool-like, independent mode
 // Returns a plan, or { skip } with skip one of
@@ -99,7 +123,7 @@ var carryForward = function(view, monitors, assignments, monitorImages) {
 var advance = function(view, monitors, opts) {
     let assignments = {}, monitorImages = {};
     if (opts.sync) {
-        let eligible = monitors.filter(m => view.slot(m.name).enabled);
+        let eligible = monitors.filter(m => view.slot(m.name).enabled && !leftToSlideshow(view, m.name));
         if (eligible.length === 0) return { skip: 'no-eligible' };
         let pool = opts.syncPool;
         if (!pool || pool.getCount() === 0) return { skip: 'sync-empty' };
@@ -133,7 +157,8 @@ var advance = function(view, monitors, opts) {
 var applyImage = function(view, monitors, name, path, sync) {
     let targets = [name];
     if (sync) {
-        let enabled = monitors.filter(m => view.slot(m.name).enabled).map(m => m.name);
+        let enabled = monitors.filter(m => view.slot(m.name).enabled && !leftToSlideshow(view, m.name))
+            .map(m => m.name);
         if (enabled.length > 0) targets = enabled;
     }
     let assignments = {}, monitorImages = {};
@@ -176,9 +201,13 @@ var historyStep = function(position, direction, historyAt) {
 };
 
 // Rotate the current images one monitor to the left (A↔B; A→B→C→A). Only
-// monitors that have an image take part; null when fewer than two do.
+// monitors that have an image and no slideshow take part; null when fewer than two do.
+var swappable = function(view, monitors) {
+    return monitors.filter(m => view.current(m.name) && !slideshowOn(view, m.name));
+};
+
 var swap = function(view, monitors) {
-    let eligible = monitors.filter(m => view.current(m.name));
+    let eligible = swappable(view, monitors);
     if (eligible.length < 2) return null;
     let paths   = eligible.map(m => view.current(m.name));
     let rotated = paths.slice(1).concat(paths[0]);
@@ -189,6 +218,13 @@ var swap = function(view, monitors) {
     });
     carryForward(view, monitors, assignments);
     return { assignments, monitorImages };
+};
+
+// The part of a change that counts: a monitor still running Cinnamon's
+// slideshow after the write was not written to, so it gets no history and no
+// notification.
+var written = function(view, monitorImages) {
+    return Object.fromEntries(Object.entries(monitorImages).filter(([name]) => !slideshowOn(view, name)));
 };
 
 // Monitors whose image really changes with `monitorImages` (the rest were
