@@ -383,4 +383,93 @@ T.run('Trash: "Moved to Trash" only after a move that worked, never for a file a
     Utils.spawnAsync = real;
 });
 
+// ── A redraw of an open menu keeps the user's place ────────────────────────────
+
+globalThis.global = { stage: L.stage };
+const subOf = (a, c) => a._monitorSection.items.find(i => i.kind === 'sub' && i.text.includes(c));
+const expanded = a => a._monitorSection.items.filter(i => i.menu && i.menu.isOpen).map(i => i.text);
+// Two monitors, the menu open and HDMI-1's submenu expanded.
+function opened() {
+    const s = onScreen();
+    L.stage.focus = null;
+    L.stage.lost = false;
+    s.a.menu = new FakeSection();
+    s.a.menu.isOpen = true;
+    s.a._updateMenuState(true);
+    s.emit('picture-uri-changed');
+    subOf(s.a, 'HDMI-1').menu.open(true);
+    s.change = () => {
+        s.items[1].picture_uri = uri(s.dir + '/mine.jpg');
+        s.emit('picture-uri-changed');
+    };
+    return s;
+}
+
+T.run('a redraw of an open menu leaves the expanded submenu expanded, without animation', () => {
+    const s = opened();
+    const before = subOf(s.a, 'HDMI-1');
+    s.change();
+    const after = subOf(s.a, 'HDMI-1');
+    T.ok(after !== before, 'redrawn');
+    T.eq(expanded(s.a), [after.text]);
+    T.eq(after.menu.animated, false);
+    T.eq(row(after.menu.items, 'Trash This Image').sensitive, false, 'rows evaluated again');
+});
+
+T.run('a monitor that has gone leaves every submenu closed', () => {
+    const s = opened();
+    const three = { name: 'DP-2', displayName: 'Fabrikam 24' };
+    s.a._monitorManager = { getMonitors: () => [MONS[0], three] };
+    s.a._refreshOpenMenu();
+    T.eq(expanded(s.a), []);
+});
+
+T.run('opening the menu afresh starts with every submenu closed', () => {
+    const s = opened();
+    let handler = null;
+    s.a.menu = new FakeSection();
+    s.a.menu.connect = (_sig, cb) => { handler = cb; };
+    const section = s.a._monitorSection;
+    s.a._buildMenu();
+    s.a._monitorSection = section;
+    s.a.menu.isOpen = true;           // as Cinnamon has it by the time it says "open"
+    handler(s.a.menu, true);
+    T.eq(expanded(s.a), []);
+});
+
+T.run('the keyboard focus moves off a row before it goes, and back to the same command', () => {
+    const s = opened();
+    const trash = () => row(subOf(s.a, 'HDMI-1').menu.items, 'Trash This Image');
+    const next = () => row(subOf(s.a, 'HDMI-1').menu.items, 'Next Image');
+    next().actor.grab_key_focus();
+    s.change();
+    T.eq([L.stage.lost, L.stage.focus === next().actor], [false, true]);
+    // Back on a command that is now greyed out: the focus stays on the menu.
+    s.items[1].picture_uri = uri(s.files[1]);
+    s.emit('picture-uri-changed');
+    trash().actor.grab_key_focus();
+    s.change();
+    T.eq([L.stage.lost, L.stage.focus === s.a.menu.actor], [false, true]);
+    // The monitor's own row, and a row outside the rebuilt part.
+    subOf(s.a, 'HDMI-1').actor.grab_key_focus();
+    s.a._refreshOpenMenu();
+    T.ok(L.stage.focus === subOf(s.a, 'HDMI-1').actor, 'submenu row');
+    s.a._nextItem.actor.grab_key_focus();
+    s.a._refreshOpenMenu();
+    T.ok(L.stage.focus === s.a._nextItem.actor, 'left where it is');
+});
+
+T.run('a write that ends after the applet is removed does not redraw the menu', () => {
+    const a = applet();
+    delete a._applyImages;
+    let done = null, redrawn = 0;
+    a._backgroundList.apply = (_m, _as, cb) => { done = cb; };
+    a._refreshOpenMenu = () => redrawn++;
+    a._applyImages(MONS, {}, false, null);
+    a._destroyed = true;
+    done(null);
+    done(new Error('late'));
+    T.eq(redrawn, 0);
+});
+
 T.exit();

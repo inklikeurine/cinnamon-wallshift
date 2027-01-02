@@ -7,6 +7,14 @@
 
 var notified = [];
 
+// Keyboard focus. A test that redraws an open menu sets
+// globalThis.global = { stage: L.stage }. `lost`: a focused row was removed.
+var stage = { focus: null, lost: false, get_key_focus() { return this.focus; } };
+var fakeActor = function(contains) {
+    return { visible: true, contains(a) { return a === this || contains(a); },
+             grab_key_focus() { stage.focus = this; } };
+};
+
 var FakeIconApplet = class {
     set_applet_icon_symbolic_name(name) { this.iconName = name; }
     set_applet_tooltip(text) { this.tooltip = text; }
@@ -18,7 +26,7 @@ var FakeLabel = class {
 };
 var FakeItem = class {
     constructor(kind, text, extra) {
-        Object.assign(this, { kind, text, label: new FakeLabel(text), actor: { visible: true },
+        Object.assign(this, { kind, text, label: new FakeLabel(text), actor: fakeActor(() => false),
                               sensitive: true, handlers: {} }, extra || {});
     }
     connect(sig, cb) { this.handlers[sig] = cb; }
@@ -26,9 +34,19 @@ var FakeItem = class {
     setToggleState(v) { this.state = v; }
 };
 var FakeSection = class {
-    constructor() { this.items = []; }
+    constructor() {
+        this.items = [];
+        this.isOpen = false;
+        this.actor = fakeActor(a => this.items.some(i => i.actor.contains(a) ||
+                                                        !!(i.menu && i.menu.actor.contains(a))));
+    }
     addMenuItem(i) { this.items.push(i); }
-    removeAll() { this.items = []; }
+    removeAll() {
+        if (this.items.length && stage.focus !== this.actor && this.actor.contains(stage.focus))
+            stage.lost = true;
+        this.items = [];
+    }
+    open(animate) { this.isOpen = true; this.animated = animate; }
 };
 var FakePopupMenu = {
     PopupMenuItem:  class extends FakeItem { constructor(t, p) { super('plain', t, { reactive: !(p && p.reactive === false) }); } },

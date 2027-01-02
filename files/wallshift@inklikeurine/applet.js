@@ -1243,7 +1243,7 @@ class WallshiftApplet extends Applet.IconApplet {
         this.menu.addMenuItem(this._actionItem('open-folder'));
 
         this.menu.connect('open-state-changed', (_menu, open) => {
-            if (open) this._updateMenuState();
+            if (open) this._updateMenuState(true);
         });
     }
 
@@ -1289,7 +1289,9 @@ class WallshiftApplet extends Applet.IconApplet {
         return item;
     }
 
-    _updateMenuState() {
+    // opening: the menu was just opened. Otherwise, if it is open, this is a
+    // redraw under the user, who keeps the expanded submenu and the focus.
+    _updateMenuState(opening) {
         if (!this.menu || !this._monitorManager) return;
         let monitors = this._monitorManager.getMonitors();
         let single   = monitors.length === 1;
@@ -1304,7 +1306,38 @@ class WallshiftApplet extends Applet.IconApplet {
         this._swapItem.actor.visible = !single && !this._syncMode;
         this._swapItem.setSensitive(Rotation.swappable(this._rotationView(), monitors).length >= 2);
 
+        let place = !opening && this.menu.isOpen ? this._holdMenuPlace() : null;
+        this._fillMonitorSection(monitors);
+        if (place) this._restoreMenuPlace(place);
+    }
+
+    // Before a redraw: the monitor whose submenu is expanded, and the row that
+    // has the keyboard focus. The focus moves to the menu first: Cinnamon closes
+    // a menu whose focused row is destroyed.
+    _holdMenuPlace() {
+        let rows = this._monitorRows || [];
+        let open = rows.find(r => r.id === 'submenu' && r.item.menu.isOpen);
+        let focus = global.stage.get_key_focus(), focused = null;
+        if (focus && this._monitorSection.actor.contains(focus)) {
+            focused = rows.find(r => r.item.actor.contains(focus));
+            this.menu.actor.grab_key_focus();
+        }
+        return { expanded: open && open.monitor, focused };
+    }
+
+    // Rows are found again by monitor and command, never by position.
+    _restoreMenuPlace(place) {
+        let find = (monitor, id) => this._monitorRows.find(r => r.monitor === monitor && r.id === id);
+        let sub = find(place.expanded, 'submenu');
+        if (sub) sub.item.menu.open(false);
+        let row = place.focused && find(place.focused.monitor, place.focused.id);
+        if (row && row.item.sensitive) row.item.actor.grab_key_focus();
+    }
+
+    _fillMonitorSection(monitors) {
+        let single = monitors.length === 1;
         this._monitorSection.removeAll();
+        this._monitorRows = [];     // { item, monitor, id: its command or 'submenu' }
         if (monitors.length === 0) {
             this._monitorSection.addMenuItem(
                 new PopupMenu.PopupMenuItem(_('(no monitors detected)'), { reactive: false }));
@@ -1330,6 +1363,7 @@ class WallshiftApplet extends Applet.IconApplet {
                 (mon.primary ? ' ★' : '');
             if (this._stateManager.isMonitorPaused(monName)) label += ' · ' + _('paused');
             let sub = this._subMenu(label, ICONS.monitor);
+            this._monitorRows.push({ item: sub, monitor: monName, id: 'submenu' });
             this._addImageItems(sub.menu, mon, { carouselLabel: _('Carousel'), perMonitor: true });
             this._monitorSection.addMenuItem(sub);
         }
@@ -1354,6 +1388,7 @@ class WallshiftApplet extends Applet.IconApplet {
         let add = (item, allowed = usable) => {
             if (!allowed) item.setSensitive(false);
             menu.addMenuItem(item);
+            this._monitorRows.push({ item, monitor: monName, id: item.actionId });
         };
 
         add(this._actionSwitch('carousel', monName,
@@ -1366,8 +1401,8 @@ class WallshiftApplet extends Applet.IconApplet {
             menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
             add(this._actionItem('monitor-next', monName));
             add(this._actionItem('monitor-previous', monName));
-            menu.addMenuItem(this._actionSwitch('monitor-pause', monName,
-                this._stateManager.isMonitorPaused(monName)));
+            add(this._actionSwitch('monitor-pause', monName,
+                this._stateManager.isMonitorPaused(monName)), true);
         }
 
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
