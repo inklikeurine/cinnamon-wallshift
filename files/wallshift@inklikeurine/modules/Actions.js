@@ -7,6 +7,8 @@
 //   icon         symbolic icon name for the menu row
 //   perMonitor   true when the command acts on one monitor (run gets its name)
 //   closesMenu   true when choosing the menu row closes the menu first
+//   picture      true when it acts on the picture of its monitor; not run where
+//                that is not allowed (applet._pictureActions)
 //   run(applet, monitorName, value)
 //                value is the new state for switch rows (pause, carousel) and
 //                undefined when the command should toggle.
@@ -54,15 +56,15 @@ var ACTIONS = {
             let open = value === undefined ? !cm.isOpen(m) : !!value;
             if (!open) { cm.closeCarousel(m); return; }
             let mon = a._monitorManager.getMonitors().find(x => x.name === m);
-            if (mon) cm.openCarousel(mon);
+            if (mon && a._pictureActions(m)) cm.openCarousel(mon);
         },
     },
     'monitor-next': {
-        label: () => _('Next Image'), icon: 'go-next-symbolic', perMonitor: true, closesMenu: true,
+        label: () => _('Next Image'), icon: 'go-next-symbolic', perMonitor: true, closesMenu: true, picture: true,
         run: (a, m) => a._changeMonitorWallpaper(m),
     },
     'monitor-previous': {
-        label: () => _('Previous Image'), icon: 'go-previous-symbolic', perMonitor: true, closesMenu: true,
+        label: () => _('Previous Image'), icon: 'go-previous-symbolic', perMonitor: true, closesMenu: true, picture: true,
         run: (a, m) => a._navigateMonitorPrevious(m),
     },
     'monitor-pause': {
@@ -75,15 +77,15 @@ var ACTIONS = {
         },
     },
     'favorite': {
-        label: () => _('Favorite This Image'), icon: 'non-starred-symbolic', perMonitor: true, closesMenu: true,
+        label: () => _('Favorite This Image'), icon: 'non-starred-symbolic', perMonitor: true, closesMenu: true, picture: true,
         run: (a, m) => a._toggleFavorite(m),
     },
     'trash': {
-        label: () => _('Trash This Image'), icon: 'user-trash-symbolic', perMonitor: true, closesMenu: true,
+        label: () => _('Trash This Image'), icon: 'user-trash-symbolic', perMonitor: true, closesMenu: true, picture: true,
         run: (a, m) => a._trashMonitorImage(m),
     },
     'open-viewer': {
-        label: () => _('Open in Image Viewer'), icon: 'image-x-generic-symbolic', perMonitor: true, closesMenu: true,
+        label: () => _('Open in Image Viewer'), icon: 'image-x-generic-symbolic', perMonitor: true, closesMenu: true, picture: true,
         run: (a, m) => a._openImageInViewer(currentImage(a, m)),
     },
 };
@@ -110,6 +112,7 @@ var run = function(applet, id, monitorName, value) {
     let action = ACTIONS[id];
     if (!action) { Utils.warn('Unknown action "' + id + '"'); return false; }
     if (action.perMonitor && !monitorName) { Utils.warn('Action "' + id + '" needs a monitor'); return false; }
+    if (action.picture && !applet._pictureActions(monitorName)) return false;
     action.run(applet, monitorName, value);
     return true;
 };

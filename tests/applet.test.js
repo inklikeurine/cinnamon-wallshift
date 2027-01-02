@@ -341,7 +341,7 @@ T.run('menu rows call the same applet methods as before, for their own monitor (
     fire(pick('monitor-next', 1));         T.eq(calls.pop(), ['_changeMonitorWallpaper', 'HDMI-1']);
     fire(pick('monitor-previous', 1));     T.eq(calls.pop(), ['_navigateMonitorPrevious', 'HDMI-1']);
     fire(pick('favorite', 0));             T.eq(calls.pop(), ['_toggleFavorite', 'DP-1']);
-    fire(pick('trash', 2));                T.eq(calls.pop(), ['_trashMonitorImage', 'DP-2']);
+    fire(pick('trash', 1));                T.eq(calls.pop(), ['_trashMonitorImage', 'HDMI-1']);
     fire(pick('open-viewer', 1));          T.eq(calls.pop(), ['_openImageInViewer', '/w/two.jpg']);
     fire(pick('carousel', 1), true);       T.eq(calls.pop(), ['open', 'HDMI-1']);
     fire(pick('carousel', 1), false);      T.eq(calls.pop(), ['close', 'HDMI-1']);

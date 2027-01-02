@@ -13,6 +13,22 @@
 // that count as this change (recorded as current + pushed to history);
 // assignments also holds images carried forward unchanged.
 
+// May an action on "this image" (Favorite, Trash, open, carousel, this monitor's
+// Next / Previous) be used on this monitor? Only on one Wallshift rotates: it
+// never touches the old picture of a monitor it leaves alone.
+var pictureActions = function(view, name) {
+    return view.slot(name).enabled;
+};
+
+// The monitor the menu's picture rows stand for when every monitor shows the
+// same image: the primary if they can be used there, else the first where they
+// can. With none, the primary, whose rows are then greyed out.
+var menuMonitor = function(view, monitors) {
+    let usable = monitors.filter(m => pictureActions(view, m.name));
+    let from = usable.length ? usable : monitors;
+    return from.find(m => m.primary) || from[0] || null;
+};
+
 // One assignment for a known image path, with the monitor's configured scaling.
 var assignment = function(view, name, path) {
     return { path, scaling: view.slot(name).scaling };

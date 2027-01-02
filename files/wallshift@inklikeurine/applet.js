@@ -341,6 +341,7 @@ class WallshiftApplet extends Applet.IconApplet {
 
     _onMonitorConfigChanged() {
         this._loadMonitorConfig();
+        this._closeUnusableCarousels();
 
         // A manual "Refresh Monitors" from the settings dialog: re-detect the
         // topology and set the saved images again, without advancing wallpapers.
@@ -356,6 +357,14 @@ class WallshiftApplet extends Applet.IconApplet {
         if (this._monitorsReady) {
             this._setupImagePools(() => this._changeWallpaper());
         }
+    }
+
+    // A carousel closes when its monitor no longer allows picture actions.
+    _closeUnusableCarousels() {
+        if (!this._carouselManager || !this._monitorManager) return;
+        for (let mon of this._monitorManager.getMonitors())
+            if (this._carouselManager.isOpen(mon.name) && !this._pictureActions(mon.name))
+                this._carouselManager.closeCarousel(mon.name);
     }
 
     // Manual monitor refresh (panel menu + settings dialog). Re-detects the
@@ -691,6 +700,10 @@ class WallshiftApplet extends Applet.IconApplet {
         };
     }
 
+    _pictureActions(name) {
+        return Rotation.pictureActions(this._rotationView(), name);
+    }
+
     // Each monitor's saved image (files that are gone are skipped).
     _restoreAssignments(monitors) {
         return Rotation.restore(this._rotationView(), monitors);
@@ -730,7 +743,7 @@ class WallshiftApplet extends Applet.IconApplet {
     // In Sync mode every enabled monitor shows the same image, so the image goes to
     // all of them (a carousel click is the only caller that reaches here in Sync mode).
     _applyImageToMonitor(monitorName, path) {
-        if (this._changeInProgress) return;
+        if (this._changeInProgress || !this._pictureActions(monitorName)) return;
         let monitors = this._monitorManager.getMonitors();
         let plan = Rotation.applyImage(this._rotationView(), monitors, monitorName, path, !!this._syncMode);
         this._applyImages(monitors, plan.assignments, true, plan.monitorImages);
@@ -1267,7 +1280,7 @@ class WallshiftApplet extends Applet.IconApplet {
         }
 
         if (this._syncMode) {
-            let target = monitors.find(m => m.primary) || monitors[0];
+            let target = Rotation.menuMonitor(this._rotationView(), monitors);
             let sub = this._subMenu(_('All monitors'), ICONS.monitor);
             this._addImageItems(sub.menu, target, {
                 carouselLabel: _('Carousel (on %s)').replace('%s', target.displayName) });
@@ -1301,7 +1314,14 @@ class WallshiftApplet extends Applet.IconApplet {
         let rec     = this._stateManager.getMonitorRecord(monName);
         let current = rec ? rec.currentImage : null;
 
-        menu.addMenuItem(this._actionSwitch('carousel', monName,
+        // Greyed out where an action on "this image" is not allowed (pictureActions).
+        let usable = this._pictureActions(monName);
+        let add = item => {
+            if (!usable) item.setSensitive(false);
+            menu.addMenuItem(item);
+        };
+
+        add(this._actionSwitch('carousel', monName,
             this._carouselManager.isOpen(monName), opts.carouselLabel));
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
@@ -1309,20 +1329,20 @@ class WallshiftApplet extends Applet.IconApplet {
 
         if (opts.perMonitor) {
             menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-            menu.addMenuItem(this._actionItem('monitor-next', monName));
-            menu.addMenuItem(this._actionItem('monitor-previous', monName));
+            add(this._actionItem('monitor-next', monName));
+            add(this._actionItem('monitor-previous', monName));
             menu.addMenuItem(this._actionSwitch('monitor-pause', monName,
                 this._stateManager.isMonitorPaused(monName)));
         }
 
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         let fav = current && this._isFavorite(current);
-        menu.addMenuItem(fav
+        add(fav
             ? this._actionItem('favorite', monName, _('Remove from Favorites'), ICONS.starred)
             : this._actionItem('favorite', monName));
-        menu.addMenuItem(this._actionItem('trash', monName));
+        add(this._actionItem('trash', monName));
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-        menu.addMenuItem(this._actionItem('open-viewer', monName));
+        add(this._actionItem('open-viewer', monName));
     }
 
     // ── Pause Rotation (the top switch, middle-click, the shortcut) ──────────────
